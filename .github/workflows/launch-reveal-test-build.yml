@@ -29,7 +29,7 @@ jobs:
     with:
       build_only: true
       release_commit: ${{ github.event.pull_request.head.sha }}
-      release_version: 2.18.10-splash.1
+      release_version: 2.18.10-splash.2
       release_artifact_retention_days: 7
       symbol_product_name: Vibepollo
       symbol_release_prefix: polo

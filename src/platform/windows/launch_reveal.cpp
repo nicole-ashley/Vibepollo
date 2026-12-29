@@ -19,7 +19,6 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
-#include <deque>
 #include <dwmapi.h>
 #include <filesystem>
 #include <format>
@@ -45,6 +44,8 @@ namespace platf::launch_reveal {
     // Windows are polled, so a frame this fresh may already show the new window.
     constexpr auto baseline_margin = 300ms;
     constexpr auto frame_history = 3s;
+    // Without an earlier picture, a new window gets this long to draw over the desktop.
+    constexpr auto unknown_baseline_delay = 1s;
     constexpr UINT minimum_picture_width = 480;
     constexpr int detection_width = 64;
     constexpr std::size_t retained_launches = 20;
@@ -302,7 +303,7 @@ namespace platf::launch_reveal {
         take_frame();
         refresh_game();
 
-        const auto frame = frames_.empty() ? nullptr : frames_.back();
+        const auto frame = frames_.empty() ? nullptr : frames_.newest();
         const auto windows = enumerate(frame ? std::optional(frame->display) : std::nullopt);
         for (const auto &window : windows) {
           if (known_windows_.insert(window.handle).second && !window.passive && window.process.matched_by.empty()) {
@@ -324,7 +325,7 @@ namespace platf::launch_reveal {
 
         if (frame && now_ - last_filmstrip_ >= filmstrip_interval) {
           last_filmstrip_ = now_;
-          add_row("filmstrip", "", frame);
+          add_row("filmstrip", observation.detail ? std::format("changed {}, detail {}", percent(observation.changed), percent(observation.detail)) : "", frame);
         }
       }
 
@@ -360,11 +361,7 @@ namespace platf::launch_reveal {
 
         if (!game_first_seen_) {
           game_first_seen_ = now_;
-          for (const auto &candidate : frames_) {
-            if (candidate->time <= now_ - baseline_margin) {
-              baseline_ = candidate;
-            }
-          }
+          baseline_ = frames_.at(now_ - baseline_margin).value_or(nullptr);
           if (!baseline_) {
             event("no-baseline", "the game window appeared before the stream's first pictures; only its detail can be judged");
           }
@@ -383,7 +380,7 @@ namespace platf::launch_reveal {
           }
         }
         // Allow for the polling delay: the window can be older than its first sighting.
-        if (frame && frame->time >= game_window_since_ - poll_interval) {
+        if (frame && frame->time >= game_window_since_ - poll_interval && (baseline_ || now_ - *game_first_seen_ >= unknown_baseline_delay)) {
           result.detail = policy::detail_share(frame->cells, game->area);
           if (baseline_) {
             result.changed = policy::changed_share(baseline_->cells, frame->cells, game->area);
@@ -399,14 +396,11 @@ namespace platf::launch_reveal {
           std::lock_guard lock(g_frame_mutex);
           frame = g_frame;
         }
-        if (!frame || frame->time < start_ || (!frames_.empty() && frames_.back() == frame)) {
+        if (!frame || frame->time < start_ || (!frames_.empty() && frames_.newest() == frame)) {
           return;
         }
         const bool first = frames_.empty();
-        frames_.push_back(frame);
-        while (frames_.size() > 1 && frames_.front()->time < now_ - frame_history) {
-          frames_.pop_front();
-        }
+        frames_.push(frame->time, frame);
         if (first) {
           event("first-picture", std::format("first captured picture ({}x{} preview)", frame->picture.width, frame->picture.height));
         }
@@ -613,7 +607,7 @@ namespace platf::launch_reveal {
       void event(const std::string &kind, const std::string &text) {
         now_ = policy::clock::now();
         BOOST_LOG(info) << "Launch reveal: +" << std::format("{:.1f}s ", elapsed()) << text;
-        add_row(kind, text, frames_.empty() ? nullptr : frames_.back());
+        add_row(kind, text, frames_.empty() ? nullptr : frames_.newest());
       }
 
       void finish(const bool stopped) {
@@ -655,7 +649,7 @@ namespace platf::launch_reveal {
       HWND game_window_ {};
       policy::clock::time_point game_window_since_ {};
       std::optional<policy::clock::time_point> game_first_seen_;
-      std::deque<std::shared_ptr<const frame_t>> frames_;
+      policy::history_t<std::shared_ptr<const frame_t>> frames_ {frame_history};
       std::shared_ptr<const frame_t> baseline_;
 
       std::filesystem::path directory_;

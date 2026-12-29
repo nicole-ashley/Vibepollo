@@ -6,9 +6,11 @@
 
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace platf::launch_reveal::policy {
@@ -82,6 +84,51 @@ namespace platf::launch_reveal::policy {
    * @brief Whether a package full name (`Name_Version_Arch_Resource_Publisher`) has this name.
    */
   bool package_has_name(std::string_view package_full_name, std::string_view name);
+
+  /**
+   * @brief Recent values by time, always keeping one from before the kept period.
+   *
+   * A still screen produces no new pictures, so the newest old one can be many
+   * seconds old and is still what the display showed until the next arrived.
+   */
+  template<class T>
+  class history_t {
+  public:
+    explicit history_t(const clock::duration kept):
+        kept_(kept) {}
+
+    void push(const clock::time_point time, T value) {
+      entries_.emplace_back(time, std::move(value));
+      while (entries_.size() > 1 && entries_[1].first <= time - kept_) {
+        entries_.pop_front();
+      }
+    }
+
+    /**
+     * @brief The newest value that is not newer than `time`.
+     */
+    [[nodiscard]] std::optional<T> at(const clock::time_point time) const {
+      std::optional<T> result;
+      for (const auto &[entry_time, value] : entries_) {
+        if (entry_time <= time) {
+          result = value;
+        }
+      }
+      return result;
+    }
+
+    [[nodiscard]] bool empty() const {
+      return entries_.empty();
+    }
+
+    [[nodiscard]] const T &newest() const {
+      return entries_.back().second;
+    }
+
+  private:
+    clock::duration kept_;
+    std::deque<std::pair<clock::time_point, T>> entries_;
+  };
 
   struct observation_t {
     clock::time_point now;

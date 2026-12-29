@@ -121,4 +121,39 @@ namespace {
     EXPECT_EQ(reveal.update(drawn(start + 60s, 1.0)), reveal_t::result_e::waiting);
     EXPECT_EQ(reveal.update(drawn(start + 60s, 1.0)), reveal_t::result_e::reveal);
   }
+
+  TEST(LaunchReveal, HistoryKeepsThePictureFromBeforeAStillDesktop) {
+    const auto start = clock::now();
+    history_t<int> history {3s};
+    EXPECT_TRUE(history.empty());
+    EXPECT_FALSE(history.at(start));
+    history.push(start + 5700ms, 1);
+    history.push(start + 8800ms, 2);
+    // The desktop stays still until the game window appears five seconds later.
+    history.push(start + 14200ms, 3);
+    EXPECT_EQ(history.newest(), 3);
+    EXPECT_EQ(history.at(start + 13900ms), 2);
+    EXPECT_EQ(history.at(start + 14200ms), 3);
+    // Entries that a newer old one replaced are dropped.
+    EXPECT_FALSE(history.at(start + 5700ms));
+  }
+
+  TEST(LaunchReveal, WaitsWhileANewWindowStillShowsTheDesktop) {
+    const auto start = clock::now();
+    auto desktop = solid(64, 36, 10);
+    paint(desktop, 20, 10, 44, 34, 90);
+    const auto game = solid(64, 36, 60);
+    reveal_t reveal {start, minimum_window_coverage};
+    const auto observe = [&](const picture_t &picture) {
+      auto observation = drawn(start, 1.0);
+      observation.changed = changed_share(desktop, picture, {});
+      observation.detail = 0.2;
+      return reveal.update(observation);
+    };
+    EXPECT_EQ(observe(desktop), reveal_t::result_e::waiting);
+    EXPECT_EQ(observe(desktop), reveal_t::result_e::waiting);
+    EXPECT_EQ(reveal.state(), state_e::unchanged);
+    EXPECT_EQ(observe(game), reveal_t::result_e::waiting);
+    EXPECT_EQ(observe(game), reveal_t::result_e::reveal);
+  }
 }  // namespace
