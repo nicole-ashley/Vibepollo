@@ -70,6 +70,7 @@
   #include "platform/windows/display.h"
   #include "platform/windows/frame_limiter.h"
   #include "platform/windows/ipc/misc_utils.h"
+  #include "platform/windows/launch_reveal.h"
   #include "platform/windows/lossless_scaling_paths.h"
   #include "platform/windows/misc.h"
   #include "platform/windows/playnite_integration.h"
@@ -2546,6 +2547,9 @@ namespace proc {
 
     // Playnite-backed apps: invoke via Playnite and treat as placebo (lifetime managed via Playnite status)
 #ifdef _WIN32
+    if (!_app.playnite_id.empty() || !_app.cmd.empty()) {
+      platf::launch_reveal::begin({_app.name, _app.playnite_id, _app.steam_install_dir});
+    }
     if (!_app.playnite_id.empty() && _app.cmd.empty()) {
       // Auto-update Playnite plugin if an update is available
       try {
@@ -3224,6 +3228,9 @@ namespace proc {
 
     // Stop launch-time focus work before tearing down the application.
     _app_focus.reset();
+#ifdef _WIN32
+    platf::launch_reveal::end();
+#endif
 
     // Mark termination before process teardown so a concurrent final audio
     // owner restores directly instead of retaining state for the ended app.

@@ -26,6 +26,7 @@ extern "C" {
 #include "display.h"
 #include "display_vram.h"
 #include "ipc/ipc_session.h"
+#include "launch_reveal.h"
 #include "misc.h"
 #include "wgc_capture_policy.h"
 #ifdef SUNSHINE_ENABLE_NV_TRUEHDR
@@ -674,6 +675,8 @@ namespace platf::dxgi {
         }
       }
 
+      launch_reveal_tap.copy(device.get(), device_ctx.get(), img_ctx.encoder_texture.get());
+
       // Clear render target view(s) once so that the aspect ratio mismatch "bars" appear black
       if (!rtvs_cleared && !clear_output_to_black()) {
         return -1;
@@ -899,6 +902,11 @@ namespace platf::dxgi {
       }
 
       unbind_shader_resource();
+
+      // A rotated display's texture does not line up with desktop coordinates.
+      if (display && (display->display_rotation == DXGI_MODE_ROTATION_UNSPECIFIED || display->display_rotation == DXGI_MODE_ROTATION_IDENTITY)) {
+        launch_reveal_tap.publish(device_ctx.get(), {display->offset_x, display->offset_y, display->offset_x + display->width, display->offset_y + display->height});
+      }
 
       return 0;
     }
@@ -1592,6 +1600,8 @@ namespace platf::dxgi {
 
       return 0;
     }
+
+    platf::launch_reveal::frame_tap_t launch_reveal_tap;
 
     struct encoder_img_ctx_t {
       // Used to determine if the underlying texture changes.
