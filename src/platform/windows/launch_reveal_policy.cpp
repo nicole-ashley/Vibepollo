@@ -9,6 +9,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <utility>
 
 namespace platf::launch_reveal::policy {
   namespace {
@@ -112,7 +113,9 @@ namespace platf::launch_reveal::policy {
     if (!picture.valid() || area.size() <= 0) {
       return 0;
     }
-    const auto cells = cells_in(picture, area);
+    const double side = (area.right - area.left) * ignored_side;
+    const double end = (area.bottom - area.top) * ignored_top_and_bottom;
+    const auto cells = cells_in(picture, {area.left + side, area.top + end, area.right - side, area.bottom - end});
     std::array<std::vector<std::uint8_t>, 3> channels;
     for (int y = cells.top; y < cells.bottom; ++y) {
       for (int x = cells.left; x < cells.right; ++x) {
@@ -208,16 +211,90 @@ namespace platf::launch_reveal::policy {
     if (revealed_) {
       return result_e::done;
     }
-    consecutive_ = state_ == state_e::ready ? consecutive_ + 1 : 0;
-    if (consecutive_ >= required_consecutive_checks) {
+    if (state_ != state_e::ready) {
+      ready_since_.reset();
+    } else if (!ready_since_) {
+      ready_since_ = observation.now;
+    }
+    if (ready_since_ && observation.now - *ready_since_ >= required_ready_time) {
       revealed_ = true;
       return result_e::reveal;
     }
     // Keep watching after the timeout: a later signal shows the timeout was too short.
-    if (!timed_out_ && observation.now - start_ >= reveal_timeout) {
+    if (!timed_out_ && observation.now - start_ >= (observation.window_present ? loading_timeout : reveal_timeout)) {
       timed_out_ = true;
       return result_e::timeout;
     }
     return result_e::waiting;
+  }
+
+  bool message_t::update(const activity_t &activity) {
+    auto next = message_e::starting;
+    if (!activity.game_window && activity.store_idle_since && activity.now - *activity.store_idle_since >= attention_delay) {
+      next = message_e::needs_attention;
+    } else if (activity.now - start_ >= taking_longer_delay) {
+      next = message_e::taking_longer;
+    } else if (activity.game_window) {
+      next = message_e::loading;
+    } else if (activity.store_idle_since) {
+      next = message_e::waiting_for_store;
+    }
+    if (next != candidate_) {
+      candidate_ = next;
+      candidate_since_ = activity.now;
+    }
+    if (candidate_ == shown_ || activity.now - candidate_since_ < message_settle_time) {
+      return false;
+    }
+    shown_ = candidate_;
+    return true;
+  }
+
+  std::string message_text(const message_e message, const std::string_view game, const std::string_view store) {
+    const std::string game_name {game};
+    const std::string hint = " Press any button to show the screen.";
+    switch (message) {
+      case message_e::starting:
+        return "Starting " + game_name + "...";
+      case message_e::waiting_for_store:
+        return "Waiting for " + std::string(store) + "...";
+      case message_e::loading:
+        return game_name + " is loading...";
+      case message_e::needs_attention:
+        return std::string(store) + " may need your attention." + hint;
+      case message_e::taking_longer:
+        return "This is taking longer than usual." + hint;
+    }
+    return {};
+  }
+
+  std::string_view store_name(const std::string_view file_name, const std::string_view package_full_name) {
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 3> packages {{
+      {"Microsoft.GamingApp", "Xbox"},
+      {"Microsoft.GamingServices", "Xbox"},
+      {"Microsoft.WindowsStore", "Microsoft Store"},
+    }};
+    for (const auto &[package, store] : packages) {
+      if (package_has_name(package_full_name, package)) {
+        return store;
+      }
+    }
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 9> programs {{
+      {"steam.exe", "Steam"},
+      {"steamwebhelper.exe", "Steam"},
+      {"EpicGamesLauncher.exe", "Epic Games"},
+      {"GalaxyClient.exe", "GOG Galaxy"},
+      {"EADesktop.exe", "EA app"},
+      {"EALauncher.exe", "EA app"},
+      {"upc.exe", "Ubisoft Connect"},
+      {"UbisoftConnect.exe", "Ubisoft Connect"},
+      {"Battle.net.exe", "Battle.net"},
+    }};
+    for (const auto &[program, store] : programs) {
+      if (equal_ignoring_case(file_name, program)) {
+        return store;
+      }
+    }
+    return {};
   }
 }  // namespace platf::launch_reveal::policy

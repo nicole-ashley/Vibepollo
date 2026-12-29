@@ -89,26 +89,28 @@ namespace {
     EXPECT_EQ(classify(sample, minimum_window_coverage), state_e::ready);
   }
 
-  TEST(LaunchReveal, NeedsConsecutiveReadyChecksAndFiresOnce) {
+  TEST(LaunchReveal, ThePictureHasToLastAndRevealsOnce) {
     const auto start = clock::now();
     reveal_t reveal {start, minimum_window_coverage};
-    auto blank = drawn(start, 0.2);
+    auto blank = drawn(start + 400ms, 0.2);
     blank.detail = 0.0;
     EXPECT_EQ(reveal.update(drawn(start, 0.2)), reveal_t::result_e::waiting);
+    EXPECT_EQ(reveal.update(drawn(start + 300ms, 0.2)), reveal_t::result_e::waiting);
     EXPECT_EQ(reveal.update(blank), reveal_t::result_e::waiting);
-    EXPECT_EQ(reveal.update(drawn(start, 0.2)), reveal_t::result_e::waiting);
-    EXPECT_EQ(reveal.update(drawn(start, 0.2)), reveal_t::result_e::reveal);
-    EXPECT_EQ(reveal.update(drawn(start, 0.2)), reveal_t::result_e::done);
+    EXPECT_EQ(reveal.update(drawn(start + 500ms, 0.2)), reveal_t::result_e::waiting);
+    EXPECT_EQ(reveal.update(drawn(start + 900ms, 0.2)), reveal_t::result_e::waiting);
+    EXPECT_EQ(reveal.update(drawn(start + 1000ms, 0.2)), reveal_t::result_e::reveal);
+    EXPECT_EQ(reveal.update(drawn(start + 1100ms, 0.2)), reveal_t::result_e::done);
   }
 
   TEST(LaunchReveal, FullscreenRuleIgnoresASmallLoadingWindow) {
     const auto start = clock::now();
     reveal_t reveal {start, fullscreen_coverage};
     EXPECT_EQ(reveal.update(drawn(start, 0.2)), reveal_t::result_e::waiting);
-    EXPECT_EQ(reveal.update(drawn(start, 0.2)), reveal_t::result_e::waiting);
+    EXPECT_EQ(reveal.update(drawn(start + 5s, 0.2)), reveal_t::result_e::waiting);
     EXPECT_EQ(reveal.state(), state_e::window_too_small);
-    EXPECT_EQ(reveal.update(drawn(start, 1.0)), reveal_t::result_e::waiting);
-    EXPECT_EQ(reveal.update(drawn(start, 1.0)), reveal_t::result_e::reveal);
+    EXPECT_EQ(reveal.update(drawn(start + 6s, 1.0)), reveal_t::result_e::waiting);
+    EXPECT_EQ(reveal.update(drawn(start + 7s, 1.0)), reveal_t::result_e::reveal);
   }
 
   TEST(LaunchReveal, TimeoutFiresOnceAndALateSignalIsStillReported) {
@@ -119,7 +121,67 @@ namespace {
     EXPECT_EQ(reveal.update(nothing), reveal_t::result_e::timeout);
     EXPECT_EQ(reveal.update(nothing), reveal_t::result_e::waiting);
     EXPECT_EQ(reveal.update(drawn(start + 60s, 1.0)), reveal_t::result_e::waiting);
-    EXPECT_EQ(reveal.update(drawn(start + 60s, 1.0)), reveal_t::result_e::reveal);
+    EXPECT_EQ(reveal.update(drawn(start + 61s, 1.0)), reveal_t::result_e::reveal);
+  }
+
+  TEST(LaunchReveal, AVisibleGameWindowGetsLongerToLoad) {
+    const auto start = clock::now();
+    reveal_t reveal {start, fullscreen_coverage};
+    EXPECT_EQ(reveal.update(drawn(start + reveal_timeout, 0.2)), reveal_t::result_e::waiting);
+    EXPECT_EQ(reveal.update(drawn(start + loading_timeout, 0.2)), reveal_t::result_e::timeout);
+  }
+
+  TEST(LaunchReveal, DetailIgnoresEdgesAndCursorsButSeesASmallLogo) {
+    auto title_bar = solid(64, 36, 255);
+    paint(title_bar, 0, 0, 64, 1, 30);
+    paint(title_bar, 54, 33, 64, 36, 30);
+    paint(title_bar, 30, 20, 31, 21, 30);
+    EXPECT_LT(detail_share(title_bar, {}), minimum_detail);
+    auto logo = solid(64, 36, 0);
+    paint(logo, 29, 17, 35, 19, 90);
+    EXPECT_GT(detail_share(logo, {}), minimum_detail);
+  }
+
+  TEST(LaunchReveal, MessagesFollowTheLaunch) {
+    const auto start = clock::now();
+    message_t message {start};
+    activity_t activity;
+    const auto at = [&](const clock::duration time) {
+      activity.now = start + time;
+      return message.update(activity);
+    };
+    EXPECT_FALSE(at(5s));
+    EXPECT_EQ(message.shown(), message_e::starting);
+    activity.store_idle_since = start + 7s;
+    EXPECT_FALSE(at(7s));
+    EXPECT_TRUE(at(9s));
+    EXPECT_EQ(message.shown(), message_e::waiting_for_store);
+    // The store sits there: it may want a click.
+    EXPECT_FALSE(at(17s));
+    EXPECT_TRUE(at(19s));
+    EXPECT_EQ(message.shown(), message_e::needs_attention);
+    activity.game_window = true;
+    EXPECT_FALSE(at(20s));
+    EXPECT_TRUE(at(22s));
+    EXPECT_EQ(message.shown(), message_e::loading);
+    EXPECT_FALSE(at(30s));
+    EXPECT_TRUE(at(32s));
+    EXPECT_EQ(message.shown(), message_e::taking_longer);
+  }
+
+  TEST(LaunchReveal, AShortStepDoesNotFlicker) {
+    const auto start = clock::now();
+    message_t message {start};
+    EXPECT_FALSE(message.update({.now = start + 1s, .store_idle_since = start + 1s}));
+    EXPECT_FALSE(message.update({.now = start + 2s, .store_idle_since = {}}));
+    EXPECT_FALSE(message.update({.now = start + 9s, .store_idle_since = {}}));
+    EXPECT_EQ(message.shown(), message_e::starting);
+  }
+
+  TEST(LaunchReveal, KnowsStoresByProgramOrPackage) {
+    EXPECT_EQ(store_name("Steam.exe", ""), "Steam");
+    EXPECT_EQ(store_name("anything.exe", "Microsoft.GamingApp_1.0.0.0_x64__8wekyb3d8bbwe"), "Xbox");
+    EXPECT_EQ(store_name("notepad.exe", ""), "");
   }
 
   TEST(LaunchReveal, HistoryKeepsThePictureFromBeforeAStillDesktop) {
@@ -144,16 +206,16 @@ namespace {
     paint(desktop, 20, 10, 44, 34, 90);
     const auto game = solid(64, 36, 60);
     reveal_t reveal {start, minimum_window_coverage};
-    const auto observe = [&](const picture_t &picture) {
-      auto observation = drawn(start, 1.0);
+    const auto observe = [&](const clock::duration time, const picture_t &picture) {
+      auto observation = drawn(start + time, 1.0);
       observation.changed = changed_share(desktop, picture, {});
       observation.detail = 0.2;
       return reveal.update(observation);
     };
-    EXPECT_EQ(observe(desktop), reveal_t::result_e::waiting);
-    EXPECT_EQ(observe(desktop), reveal_t::result_e::waiting);
+    EXPECT_EQ(observe(0s, desktop), reveal_t::result_e::waiting);
+    EXPECT_EQ(observe(2s, desktop), reveal_t::result_e::waiting);
     EXPECT_EQ(reveal.state(), state_e::unchanged);
-    EXPECT_EQ(observe(game), reveal_t::result_e::waiting);
-    EXPECT_EQ(observe(game), reveal_t::result_e::reveal);
+    EXPECT_EQ(observe(3s, game), reveal_t::result_e::waiting);
+    EXPECT_EQ(observe(4s, game), reveal_t::result_e::reveal);
   }
 }  // namespace

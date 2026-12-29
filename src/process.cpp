@@ -2547,7 +2547,7 @@ namespace proc {
 
     // Playnite-backed apps: invoke via Playnite and treat as placebo (lifetime managed via Playnite status)
 #ifdef _WIN32
-    if (!_app.playnite_id.empty() || !_app.cmd.empty()) {
+    if (!_app.playnite_id.empty() || !_app.cmd.empty() || !_app.detached.empty()) {
       platf::launch_reveal::begin({_app.name, _app.playnite_id, _app.steam_install_dir});
     }
     if (!_app.playnite_id.empty() && _app.cmd.empty()) {

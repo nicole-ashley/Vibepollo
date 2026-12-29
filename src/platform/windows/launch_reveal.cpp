@@ -285,6 +285,7 @@ namespace platf::launch_reveal {
           known_windows_.insert(window.handle);
         }
         event("start", std::format("watching \"{}\" ({})", target_.name, !target_.playnite_id.empty() ? "Playnite" : (!target_.install_dir.empty() ? "Steam" : "command")));
+        event("message", "splash message: " + policy::message_text(message_.shown(), target_.name, store_));
 
         std::mutex mutex;
         std::condition_variable_any wake;
@@ -308,10 +309,12 @@ namespace platf::launch_reveal {
         for (const auto &window : windows) {
           if (known_windows_.insert(window.handle).second && !window.passive && window.process.matched_by.empty()) {
             event("other-window", std::format("other window: {}, {} of display", describe(window), percent(window.area.size())));
+            last_new_window_ = now_;
           }
         }
 
         const auto observation = observe(windows, frame);
+        update_message(windows, observation.window_present);
         const auto changed_state = [&](const policy::reveal_t &reveal, policy::state_e &previous, const char *label) {
           if (reveal.state() != previous) {
             previous = reveal.state();
@@ -326,6 +329,34 @@ namespace platf::launch_reveal {
         if (frame && now_ - last_filmstrip_ >= filmstrip_interval) {
           last_filmstrip_ = now_;
           add_row("filmstrip", observation.detail ? std::format("changed {}, detail {}", percent(observation.changed), percent(observation.detail)) : "", frame);
+        }
+      }
+
+      void update_message(const std::vector<window_t> &windows, const bool game_window) {
+        if (full_screen_at_ || full_screen_timeout_) {
+          return;  // The splash would be gone.
+        }
+        std::string_view store;
+        const auto foreground = GetForegroundWindow();
+        for (const auto &window : windows) {
+          if (window.handle == foreground && window.process.matched_by.empty()) {
+            store = policy::store_name(file_name(window.process.exe), window.process.package);
+          }
+        }
+        if (store.empty()) {
+          store_since_.reset();
+        } else if (!store_since_ || store != store_) {
+          store_ = store;
+          store_since_ = now_;
+        }
+        policy::activity_t activity;
+        activity.now = now_;
+        activity.game_window = game_window;
+        if (store_since_) {
+          activity.store_idle_since = std::max(*store_since_, last_new_window_);
+        }
+        if (message_.update(activity)) {
+          event("message", "splash message: " + policy::message_text(message_.shown(), target_.name, store_));
         }
       }
 
@@ -565,7 +596,7 @@ namespace platf::launch_reveal {
         report_ << "<!doctype html><meta charset=utf-8><title>Launch reveal: " << html(target_.name)
                 << "</title><style>body{font:15px sans-serif;background:#181818;color:#eee;margin:24px}"
                    "div{display:flex;gap:16px;margin:8px 0;align-items:center}img{width:320px}"
-                   "b{width:64px}.would-reveal,.timeout{background:#264d26}.timeout{background:#5c3a17}.filmstrip{opacity:.7}</style><h1>"
+                   "b{width:64px}.would-reveal,.timeout{background:#264d26}.timeout{background:#5c3a17}.message{background:#22344f}.filmstrip{opacity:.7}</style><h1>"
                 << html(target_.name) << "</h1><p>Each picture is the newest captured one at that moment.</p>\n";
       }
 
@@ -632,6 +663,10 @@ namespace platf::launch_reveal {
       policy::reveal_t full_screen_;
       policy::state_e any_window_state_ {policy::state_e::no_window};
       policy::state_e full_screen_state_ {policy::state_e::no_window};
+      policy::message_t message_ {start_};
+      std::string store_;
+      std::optional<policy::clock::time_point> store_since_;
+      policy::clock::time_point last_new_window_ {start_};
       std::optional<double> any_window_at_;
       std::optional<double> full_screen_at_;
       bool any_window_timeout_ {false};

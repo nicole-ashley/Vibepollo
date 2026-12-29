@@ -21,13 +21,20 @@ namespace platf::launch_reveal::policy {
   // Share of the display that counts as full screen. Leaves room for DWM rounding.
   constexpr double fullscreen_coverage = 0.98;
   // Share of the window's area that must differ from the pre-window picture.
-  constexpr double minimum_changed = 0.50;
-  // Share of the window's area that must differ from the window's own median colour.
-  constexpr double minimum_detail = 0.02;
+  constexpr double minimum_changed = 0.30;
+  // Share of the window's interior that must differ from its median colour. Low enough
+  // for a small logo on black, and well above a mouse cursor.
+  constexpr double minimum_detail = 0.005;
+  // Title bars, the taskbar and launcher pop-ups sit at the edges and are not the game's picture.
+  constexpr double ignored_side = 0.0625;
+  constexpr double ignored_top_and_bottom = 0.0834;
   // A game window hidden behind another window by more than this cannot reveal.
   constexpr double maximum_covered = 0.50;
-  constexpr int required_consecutive_checks = 2;
+  // The picture has to last: windows flash other content while they open and resize.
+  constexpr std::chrono::milliseconds required_ready_time {500};
   constexpr std::chrono::seconds reveal_timeout {45};
+  // A visible game window means that the game is loading, so it gets longer.
+  constexpr std::chrono::seconds loading_timeout {90};
   constexpr std::chrono::seconds watch_limit {180};
 
   /**
@@ -71,7 +78,7 @@ namespace platf::launch_reveal::policy {
   std::optional<double> changed_share(const picture_t &before, const picture_t &after, const area_t &area);
 
   /**
-   * @brief Share of `area` that differs from its median colour. Near zero for a blank window.
+   * @brief Share of the interior of `area` that differs from its median colour. Near zero for a blank window.
    */
   double detail_share(const picture_t &picture, const area_t &area);
 
@@ -180,9 +187,64 @@ namespace platf::launch_reveal::policy {
   private:
     clock::time_point start_;
     double required_coverage_;
-    int consecutive_ {0};
+    std::optional<clock::time_point> ready_since_;
     bool timed_out_ {false};
     bool revealed_ {false};
     state_e state_ {state_e::no_window};
   };
+
+  enum class message_e {
+    starting,
+    waiting_for_store,
+    loading,
+    needs_attention,
+    taking_longer,
+  };
+
+  // A store that shows its window for this long without anything opening may want a click.
+  constexpr std::chrono::seconds attention_delay {10};
+  constexpr std::chrono::seconds taking_longer_delay {30};
+  // Short steps must not flicker past.
+  constexpr std::chrono::milliseconds message_settle_time {1500};
+
+  struct activity_t {
+    clock::time_point now;
+    bool game_window {false};
+    // When the store's window came to the front or a new window last opened, whichever is later.
+    // Absent while no store window is in front.
+    std::optional<clock::time_point> store_idle_since;
+  };
+
+  /**
+   * @brief The status that a splash would show. Says only what is known.
+   */
+  class message_t {
+  public:
+    explicit message_t(const clock::time_point start):
+        start_(start) {}
+
+    /**
+     * @return Whether the shown message changed.
+     */
+    bool update(const activity_t &activity);
+
+    [[nodiscard]] message_e shown() const {
+      return shown_;
+    }
+
+  private:
+    clock::time_point start_;
+    clock::time_point candidate_since_ {start_};
+    message_e candidate_ {message_e::starting};
+    message_e shown_ {message_e::starting};
+  };
+
+  std::string message_text(message_e message, std::string_view game, std::string_view store);
+
+  /**
+   * @brief The store or launcher that owns a window, or an empty string.
+   * @param file_name The program's file name without its folder.
+   * @param package_full_name The program's package, or an empty string.
+   */
+  std::string_view store_name(std::string_view file_name, std::string_view package_full_name);
 }  // namespace platf::launch_reveal::policy
