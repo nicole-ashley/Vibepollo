@@ -27,6 +27,8 @@ namespace platf::launch_reveal::policy {
   // Share of the window's interior that must differ from its median colour. Low enough
   // for a small logo on black, and well above a mouse cursor.
   constexpr double minimum_detail = 0.005;
+  // Share that must differ from the pre-window picture to prove that a blank window covers it.
+  constexpr double minimum_blanked = 0.01;
   // Title bars, the taskbar and launcher pop-ups sit at the edges and are not the game's picture.
   constexpr double ignored_side = 0.0625;
   constexpr double ignored_top_and_bottom = 0.0834;
@@ -144,6 +146,7 @@ namespace platf::launch_reveal::policy {
   struct observation_t {
     clock::time_point now;
     bool window_present {false};
+    std::uintptr_t window {0};
     double coverage {0};
     double covered {0};
     bool under_taskbar {false};
@@ -153,6 +156,8 @@ namespace platf::launch_reveal::policy {
     std::optional<double> detail;
     // No picture from before the window exists, so `changed` can never be known.
     bool baseline_missing {false};
+    // The picture from before the window was one plain colour here.
+    bool baseline_blank {false};
   };
 
   enum class state_e {
@@ -167,7 +172,19 @@ namespace platf::launch_reveal::policy {
   };
 
   const char *state_name(state_e state);
-  state_e classify(const observation_t &observation, double required_coverage);
+
+  /**
+   * @param painted Whether the window has already replaced the picture from before it.
+   */
+  state_e classify(const observation_t &observation, double required_coverage, bool painted = false);
+
+  /**
+   * @brief Whether the window shows one plain colour where there was something else before.
+   *
+   * Logos on black barely change a dark desktop, but the black screen before them
+   * proves that the desktop is gone.
+   */
+  bool blanked(const observation_t &observation);
 
   /**
    * @brief One reveal rule. Runs once: after it fires it stays revealed.
@@ -196,6 +213,8 @@ namespace platf::launch_reveal::policy {
     double required_coverage_;
     std::optional<clock::time_point> ready_since_;
     std::optional<clock::time_point> under_taskbar_since_;
+    std::uintptr_t window_ {0};
+    bool painted_ {false};
     bool timed_out_ {false};
     bool revealed_ {false};
     state_e state_ {state_e::no_window};
@@ -217,6 +236,8 @@ namespace platf::launch_reveal::policy {
   struct activity_t {
     clock::time_point now;
     bool game_window {false};
+    // When the game's current window first appeared, kept while it is hidden.
+    std::optional<clock::time_point> game_window_since {};
     // When the store's window came to the front or a new window last opened, whichever is later.
     // Absent while no store window is in front.
     std::optional<clock::time_point> store_idle_since {};
@@ -245,7 +266,6 @@ namespace platf::launch_reveal::policy {
 
   private:
     clock::time_point start_;
-    std::optional<clock::time_point> loading_since_;
     clock::time_point candidate_since_ {start_};
     message_e candidate_ {message_e::starting};
     message_e shown_ {message_e::starting};

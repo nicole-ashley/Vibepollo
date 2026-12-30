@@ -308,6 +308,9 @@ namespace platf::launch_reveal {
         policy::activity_t activity;
         activity.now = now_;
         activity.game_window = game_window || frozen_since_;
+        if (game_first_seen_) {
+          activity.game_window_since = game_window_since_;
+        }
         activity.frozen_since = frozen_since_;
         activity.dialog_since = dialog_since_;
         if (store_since_) {
@@ -346,6 +349,7 @@ namespace platf::launch_reveal {
         }
 
         result.window_present = true;
+        result.window = reinterpret_cast<std::uintptr_t>(game->handle);
         result.coverage = game->area.size();
         for (auto above = windows.begin(); above != game; ++above) {
           if (!above->passive && above->process.matched_by.empty()) {
@@ -360,6 +364,7 @@ namespace platf::launch_reveal {
           result.detail = policy::detail_share(frame->cells, game->area);
           if (baseline_) {
             result.changed = policy::changed_share(baseline_->cells, frame->cells, game->area);
+            result.baseline_blank = policy::detail_share(baseline_->cells, game->area) < policy::minimum_detail;
           }
         }
         result.baseline_missing = !baseline_ || (frame && (baseline_->cells.width != frame->cells.width || baseline_->cells.height != frame->cells.height));

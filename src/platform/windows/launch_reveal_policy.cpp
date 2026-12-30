@@ -189,7 +189,7 @@ namespace platf::launch_reveal::policy {
     return "unknown";
   }
 
-  state_e classify(const observation_t &observation, const double required_coverage) {
+  state_e classify(const observation_t &observation, const double required_coverage, const bool painted) {
     if (!observation.window_present) {
       return state_e::no_window;
     }
@@ -202,7 +202,7 @@ namespace platf::launch_reveal::policy {
     if (!observation.detail || (!observation.changed && !observation.baseline_missing)) {
       return state_e::waiting_for_picture;
     }
-    if (observation.changed && *observation.changed < minimum_changed) {
+    if (!painted && !observation.baseline_blank && observation.changed && *observation.changed < minimum_changed) {
       return state_e::unchanged;
     }
     if (*observation.detail < minimum_detail) {
@@ -211,8 +211,19 @@ namespace platf::launch_reveal::policy {
     return observation.under_taskbar && required_coverage >= fullscreen_coverage ? state_e::under_taskbar : state_e::ready;
   }
 
+  bool blanked(const observation_t &observation) {
+    return observation.detail && *observation.detail < minimum_detail && observation.changed && *observation.changed >= minimum_blanked;
+  }
+
   reveal_t::result_e reveal_t::update(const observation_t &observation) {
     state_ = classify(observation, required_coverage_);
+    // Only this window, for as long as it stays in place: another one starts without a picture.
+    if (state_ < state_e::under_taskbar || observation.window != window_) {
+      painted_ = false;
+    }
+    window_ = observation.window;
+    painted_ = painted_ || (state_ >= state_e::unchanged && blanked(observation));
+    state_ = classify(observation, required_coverage_, painted_);
     if (revealed_) {
       return result_e::done;
     }
@@ -242,10 +253,6 @@ namespace platf::launch_reveal::policy {
   }
 
   bool message_t::update(const activity_t &activity) {
-    // The first game window is progress, so loading gets its own time before it counts as slow.
-    if (activity.game_window && !loading_since_) {
-      loading_since_ = activity.now;
-    }
     auto next = message_e::starting;
     if (activity.frozen_since && activity.now - *activity.frozen_since >= not_responding_delay) {
       next = message_e::not_responding;
@@ -253,7 +260,8 @@ namespace platf::launch_reveal::policy {
       next = message_e::needs_attention;
     } else if (!activity.game_window && activity.store_idle_since && activity.now - *activity.store_idle_since >= attention_delay) {
       next = message_e::needs_attention;
-    } else if (activity.now - loading_since_.value_or(start_) >= taking_longer_delay) {
+    } else if (activity.now - activity.game_window_since.value_or(start_) >= taking_longer_delay) {
+      // Each new game window is progress, so it gets its own time before it counts as slow.
       next = message_e::taking_longer;
     } else if (activity.game_window) {
       next = message_e::loading;

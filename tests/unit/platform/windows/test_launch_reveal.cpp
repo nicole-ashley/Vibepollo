@@ -161,6 +161,7 @@ namespace {
     EXPECT_TRUE(at(19s));
     EXPECT_EQ(message.shown(), message_e::needs_attention);
     activity.game_window = true;
+    activity.game_window_since = start + 20s;
     EXPECT_FALSE(at(20s));
     EXPECT_TRUE(at(22s));
     EXPECT_EQ(message.shown(), message_e::loading);
@@ -171,20 +172,62 @@ namespace {
     EXPECT_EQ(message.shown(), message_e::taking_longer);
   }
 
-  TEST(LaunchReveal, ALateGameWindowCountsAsLoadingAgain) {
-    const clock::time_point start {};
-    message_t message(start);
-    message.update({.now = start + 31s});
-    message.update({.now = start + 33s});
-    EXPECT_EQ(message.shown(), message_e::taking_longer);
-    message.update({.now = start + 40s, .game_window = true});
-    message.update({.now = start + 42s, .game_window = true});
-    EXPECT_EQ(message.shown(), message_e::loading);
-    // Loading itself can be slow too, and a window that comes and goes does not start it over.
-    message.update({.now = start + 60s});
-    message.update({.now = start + 70s, .game_window = true});
-    message.update({.now = start + 72s, .game_window = true});
-    EXPECT_EQ(message.shown(), message_e::taking_longer);
+  TEST(LaunchReveal, EachGameWindowCountsAsLoadingAgain) {
+    const auto start = clock::now();
+    message_t message {start};
+    activity_t activity;
+    const auto at = [&](const clock::duration time) {
+      activity.now = start + time;
+      message.update(activity);
+      return message.shown();
+    };
+    at(31s);
+    EXPECT_EQ(at(33s), message_e::taking_longer);
+    activity.game_window = true;
+    activity.game_window_since = start + 40s;
+    at(40s);
+    EXPECT_EQ(at(42s), message_e::loading);
+    at(71s);
+    EXPECT_EQ(at(73s), message_e::taking_longer);
+    // An anti-cheat window makes way for the game itself.
+    activity.game_window_since = start + 80s;
+    at(80s);
+    EXPECT_EQ(at(82s), message_e::loading);
+  }
+
+  TEST(LaunchReveal, LogosOnBlackRevealOverADarkDesktop) {
+    const auto start = clock::now();
+    reveal_t reveal {start, fullscreen_coverage};
+    observation_t seen {.now = start, .window_present = true, .window = 1, .coverage = 1.0};
+    const auto at = [&](const clock::duration time, const double changed, const double detail) {
+      seen.now = start + time;
+      seen.changed = changed;
+      seen.detail = detail;
+      return reveal.update(seen);
+    };
+    // The window still shows the desktop.
+    at(1s, 0.02, 0.20);
+    at(2s, 0.02, 0.20);
+    EXPECT_EQ(reveal.state(), state_e::unchanged);
+    at(3s, 0.18, 0.0);
+    EXPECT_EQ(reveal.state(), state_e::blank);
+    EXPECT_EQ(at(4s, 0.22, 0.06), reveal_t::result_e::waiting);
+    EXPECT_EQ(reveal.state(), state_e::ready);
+    // Another window starts over: it can show the desktop again.
+    seen.window = 2;
+    EXPECT_EQ(at(5s, 0.02, 0.20), reveal_t::result_e::waiting);
+    EXPECT_EQ(reveal.state(), state_e::unchanged);
+    at(6s, 0.55, 0.0);
+    at(7s, 0.22, 0.06);
+    EXPECT_EQ(at(8s, 0.22, 0.06), reveal_t::result_e::reveal);
+  }
+
+  TEST(LaunchReveal, AnythingOnAPlainDesktopIsNew) {
+    observation_t seen {.window_present = true, .coverage = 1.0, .changed = 0.0, .detail = 0.0, .baseline_blank = true};
+    EXPECT_EQ(classify(seen, fullscreen_coverage), state_e::blank);
+    seen.changed = 0.05;
+    seen.detail = 0.05;
+    EXPECT_EQ(classify(seen, fullscreen_coverage), state_e::ready);
   }
 
   TEST(LaunchReveal, WaitsForTheTaskbarToLeaveAFullScreenGame) {
