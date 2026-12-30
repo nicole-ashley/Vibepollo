@@ -77,6 +77,7 @@
   #include "platform/windows/playnite_integration.h"
   #include "platform/windows/display_helper_request_helpers.h"
   #include "platform/windows/virtual_display_cleanup.h"
+  #include "steam_artwork.h"
   #include "tools/playnite_launcher/focus_utils.h"
   #include "tools/playnite_launcher/lossless_scaling.h"
   #include "tools/playnite_launcher/lossless_scaling_policy.h"
@@ -2445,10 +2446,20 @@ namespace proc {
         cover.clear();
       }
     }
+    std::string steam_hero;
+    std::uint32_t steam_app_id = 0;
+    std::from_chars(_app.steam_id.data(), _app.steam_id.data() + _app.steam_id.size(), steam_app_id);
+    if (steam_app_id != 0) {
+      const auto hero = platf::steam::artwork::hero_cache_path(platf::appdata(), steam_app_id);
+      std::error_code ec;
+      if (std::filesystem::is_regular_file(hero, ec)) {
+        steam_hero = hero.string();
+      }
+    }
     auto source = launch_splash::choose_source(
       {_app.launch_splash, _app.launch_splash_image, _app.launch_splash_color},
       {config::launch_splash.enabled, config::launch_splash.image, config::launch_splash.image_always, config::launch_splash.color},
-      {_app.playnite_background_path, cover, _app.playnite_icon_path}
+      {_app.playnite_background_path, steam_hero, cover, _app.playnite_icon_path}
     );
     if (!source) {
       return;
