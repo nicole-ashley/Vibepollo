@@ -169,6 +169,45 @@ namespace {
     EXPECT_EQ(message.shown(), message_e::taking_longer);
   }
 
+  TEST(LaunchReveal, WaitsForTheTaskbarToLeaveAFullScreenGame) {
+    const auto start = clock::now();
+    reveal_t reveal {start, fullscreen_coverage};
+    auto sample = drawn(start, 1.0);
+    sample.under_taskbar = true;
+    sample.frozen = true;
+    // A frozen game keeps the taskbar in front for as long as it is frozen.
+    for (auto second = 0s; second < 30s; ++second) {
+      sample.now = start + second;
+      EXPECT_EQ(reveal.update(sample), reveal_t::result_e::waiting);
+    }
+    EXPECT_EQ(reveal.state(), state_e::under_taskbar);
+    EXPECT_EQ(reveal.update(drawn(start + 30s, 1.0)), reveal_t::result_e::waiting);
+    EXPECT_EQ(reveal.update(drawn(start + 30s + required_ready_time, 1.0)), reveal_t::result_e::reveal);
+  }
+
+  TEST(LaunchReveal, AStuckTaskbarDoesNotHoldTheSplash) {
+    const auto start = clock::now();
+    reveal_t reveal {start, fullscreen_coverage};
+    auto sample = drawn(start, 1.0);
+    sample.under_taskbar = true;
+    EXPECT_EQ(reveal.update(sample), reveal_t::result_e::waiting);
+    sample.now = start + maximum_taskbar_wait;
+    EXPECT_EQ(reveal.update(sample), reveal_t::result_e::reveal);
+    EXPECT_EQ(classify(sample, minimum_window_coverage), state_e::ready);
+  }
+
+  TEST(LaunchReveal, AMessageBoxFromTheGameAsksForAttention) {
+    const auto start = clock::now();
+    message_t message {start};
+    activity_t activity {.now = start + 5s, .game_window = true, .dialog_since = start + 5s};
+    EXPECT_FALSE(message.update(activity));
+    activity.now = start + 7s;
+    message.update(activity);
+    activity.now = start + 9s;
+    EXPECT_TRUE(message.update(activity));
+    EXPECT_EQ(message.shown(), message_e::needs_attention);
+  }
+
   TEST(LaunchReveal, AShortStepDoesNotFlicker) {
     const auto start = clock::now();
     message_t message {start};

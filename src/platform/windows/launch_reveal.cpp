@@ -233,8 +233,9 @@ namespace platf::launch_reveal {
           }
         }
 
-        const auto observation = observe(windows, frame);
+        auto observation = observe(windows, frame);
         track_freeze();
+        observation.frozen = frozen_since_.has_value();
         update_message(windows, observation.window_present);
         const auto previous = reveal_.state();
         const auto result = reveal_.update(observation);
@@ -286,15 +287,25 @@ namespace platf::launch_reveal {
           store_ = store;
           store_since_ = now_;
         }
+        const bool dialog = std::ranges::any_of(windows, [](const window_t &window) {
+          return window.window_class == "#32770" && !window.process.matched_by.empty();
+        });
+        if (!dialog) {
+          dialog_since_.reset();
+        } else if (!dialog_since_) {
+          dialog_since_ = now_;
+          log("the application shows a message box");
+        }
         policy::activity_t activity;
         activity.now = now_;
         activity.game_window = game_window || frozen_since_;
         activity.frozen_since = frozen_since_;
+        activity.dialog_since = dialog_since_;
         if (store_since_) {
           activity.store_idle_since = std::max(*store_since_, last_new_window_);
         }
         if (message_.update(activity)) {
-          ::launch_splash::set_message(target_.launch, message_.shown(), store_);
+          ::launch_splash::set_message(target_.launch, message_.shown(), dialog_since_ ? target_.name : store_);
         }
       }
 
@@ -327,7 +338,10 @@ namespace platf::launch_reveal {
         result.coverage = game->area.size();
         for (auto above = windows.begin(); above != game; ++above) {
           if (!above->passive && above->process.matched_by.empty()) {
-            result.covered = std::max(result.covered, policy::intersect(above->area, game->area).size() / game->area.size());
+            const auto share = policy::intersect(above->area, game->area).size() / game->area.size();
+            result.covered = std::max(result.covered, share);
+            // A hidden taskbar still leaves a line of a few pixels.
+            result.under_taskbar |= share > 0.005 && (above->window_class == "Shell_TrayWnd" || above->window_class == "Shell_SecondaryTrayWnd");
           }
         }
         // Allow for the polling delay: the window can be older than its first sighting.
@@ -485,6 +499,7 @@ namespace platf::launch_reveal {
       policy::message_t message_ {start_};
       std::string store_;
       std::optional<policy::clock::time_point> store_since_;
+      std::optional<policy::clock::time_point> dialog_since_;
       policy::clock::time_point last_new_window_ {start_};
       std::string install_dir_;
       std::string exe_;

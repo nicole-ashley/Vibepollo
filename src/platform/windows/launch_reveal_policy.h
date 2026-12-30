@@ -36,7 +36,10 @@ namespace platf::launch_reveal::policy {
   constexpr std::chrono::milliseconds required_ready_time {500};
   constexpr std::chrono::seconds reveal_timeout {45};
   // A visible game window means that the game is loading, so it gets longer.
-  constexpr std::chrono::seconds loading_timeout {90};
+  constexpr std::chrono::seconds loading_timeout {120};
+  // Windows leaves the taskbar above a full-screen game that is too busy to respond.
+  // Waited for only this long once the game responds, in case the taskbar is stuck there.
+  constexpr std::chrono::seconds maximum_taskbar_wait {15};
 
   /**
    * @brief Tightly packed 8-bit RGB picture.
@@ -143,6 +146,8 @@ namespace platf::launch_reveal::policy {
     bool window_present {false};
     double coverage {0};
     double covered {0};
+    bool under_taskbar {false};
+    bool frozen {false};
     // Absent when no captured picture is newer than the window.
     std::optional<double> changed;
     std::optional<double> detail;
@@ -154,6 +159,7 @@ namespace platf::launch_reveal::policy {
     no_window,
     window_too_small,
     window_covered,
+    under_taskbar,
     waiting_for_picture,
     unchanged,
     blank,
@@ -189,6 +195,7 @@ namespace platf::launch_reveal::policy {
     clock::time_point start_;
     double required_coverage_;
     std::optional<clock::time_point> ready_since_;
+    std::optional<clock::time_point> under_taskbar_since_;
     bool timed_out_ {false};
     bool revealed_ {false};
     state_e state_ {state_e::no_window};
@@ -199,6 +206,8 @@ namespace platf::launch_reveal::policy {
   // A store that shows its window for this long without anything opening may want a click.
   constexpr std::chrono::seconds attention_delay {10};
   constexpr std::chrono::seconds taking_longer_delay {30};
+  // A message box from the game waits for an answer.
+  constexpr std::chrono::seconds dialog_delay {2};
   // Games often freeze for a moment while loading. This is on top of the 5 seconds
   // that Windows waits before it calls a window unresponsive.
   constexpr std::chrono::seconds not_responding_delay {15};
@@ -211,6 +220,8 @@ namespace platf::launch_reveal::policy {
     // When the store's window came to the front or a new window last opened, whichever is later.
     // Absent while no store window is in front.
     std::optional<clock::time_point> store_idle_since {};
+    // Absent while the game shows no message box.
+    std::optional<clock::time_point> dialog_since {};
     // Absent while the game's window responds.
     std::optional<clock::time_point> frozen_since {};
   };

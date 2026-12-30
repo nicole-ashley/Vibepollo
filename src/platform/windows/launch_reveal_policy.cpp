@@ -175,6 +175,8 @@ namespace platf::launch_reveal::policy {
         return "game window too small";
       case state_e::window_covered:
         return "game window behind another window";
+      case state_e::under_taskbar:
+        return "game window under the taskbar";
       case state_e::waiting_for_picture:
         return "game window has no captured picture yet";
       case state_e::unchanged:
@@ -203,13 +205,24 @@ namespace platf::launch_reveal::policy {
     if (observation.changed && *observation.changed < minimum_changed) {
       return state_e::unchanged;
     }
-    return *observation.detail < minimum_detail ? state_e::blank : state_e::ready;
+    if (*observation.detail < minimum_detail) {
+      return state_e::blank;
+    }
+    return observation.under_taskbar && required_coverage >= fullscreen_coverage ? state_e::under_taskbar : state_e::ready;
   }
 
   reveal_t::result_e reveal_t::update(const observation_t &observation) {
     state_ = classify(observation, required_coverage_);
     if (revealed_) {
       return result_e::done;
+    }
+    if (state_ != state_e::under_taskbar || observation.frozen) {
+      under_taskbar_since_.reset();
+    } else if (!under_taskbar_since_) {
+      under_taskbar_since_ = observation.now;
+    } else if (observation.now - *under_taskbar_since_ >= maximum_taskbar_wait) {
+      revealed_ = true;
+      return result_e::reveal;
     }
     if (state_ != state_e::ready) {
       ready_since_.reset();
@@ -232,6 +245,8 @@ namespace platf::launch_reveal::policy {
     auto next = message_e::starting;
     if (activity.frozen_since && activity.now - *activity.frozen_since >= not_responding_delay) {
       next = message_e::not_responding;
+    } else if (activity.dialog_since && activity.now - *activity.dialog_since >= dialog_delay) {
+      next = message_e::needs_attention;
     } else if (!activity.game_window && activity.store_idle_since && activity.now - *activity.store_idle_since >= attention_delay) {
       next = message_e::needs_attention;
     } else if (activity.now - start_ >= taking_longer_delay) {

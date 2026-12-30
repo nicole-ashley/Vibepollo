@@ -5430,7 +5430,7 @@ Keeps the selected audio sink as the system default while streaming.
 
 ### launch_splash
 
-Covers a Windows stream with the application's artwork while the application starts, instead of showing the desktop and launchers. The splash fades away once the application fills the screen with its own picture, when a client presses any button, or after 45 seconds (90 while the application is visibly loading). That button press is not passed on to the host. Defaults to `enabled`. Each application can choose its own image or background, or turn the splash off.
+Covers a Windows stream with the application's artwork while the application starts, instead of showing the desktop and launchers. The splash fades away once the application fills the screen with its own picture, when a client presses any button, or after 45 seconds (120 while the application is visibly loading). That button press is not passed on to the host. Defaults to `enabled`. Each application can choose its own image or background, or turn the splash off.
 
 ### launch_splash_color
 
