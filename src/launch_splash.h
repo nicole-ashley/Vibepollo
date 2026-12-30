@@ -1,0 +1,144 @@
+/**
+ * @file src/launch_splash.h
+ * @brief The picture shown in the stream while an application starts.
+ *
+ * There is one splash per application launch, shared by every client that views it.
+ * Encoders draw what `current()` returns; a platform detector decides when to reveal
+ * the application. Nothing here depends on a platform.
+ */
+#pragma once
+
+#include "launch_splash_art.h"
+
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace launch_splash {
+  using clock = std::chrono::steady_clock;
+
+  constexpr std::chrono::milliseconds fade_time {300};
+  // Fast launches should not flash a spinner.
+  constexpr std::chrono::seconds spinner_delay {1};
+  constexpr std::chrono::milliseconds spinner_fade_time {300};
+  constexpr std::chrono::milliseconds spinner_turn_time {1100};
+  constexpr std::chrono::milliseconds frame_interval {33};
+  // The button that started the application in the client can still be held.
+  constexpr std::chrono::seconds press_grace {1};
+  // Input is only held back while a client can see why.
+  constexpr std::chrono::milliseconds drawn_recently {500};
+  // Safety net in case no detector ever decides.
+  constexpr std::chrono::minutes hard_limit {3};
+
+  enum class message_e {
+    waiting_for_controller,
+    starting,
+    waiting_for_store,
+    loading,
+    needs_attention,
+    taking_longer,
+    not_responding,
+  };
+
+  /**
+   * @brief Whether a message invites the viewer to look behind the splash.
+   */
+  bool offers_reveal(message_e message);
+
+  /**
+   * @brief Translated sentences. `{game}` and `{store}` are replaced.
+   */
+  struct texts_t {
+    std::string waiting_for_controller {"Waiting for your controller…"};
+    std::string starting {"Starting {game}…"};
+    std::string waiting_for_store {"Waiting for {store}…"};
+    std::string loading {"{game} is loading…"};
+    std::string needs_attention {"{store} may need your attention"};
+    std::string taking_longer {"This is taking longer than usual"};
+    std::string not_responding {"{game} isn't responding"};
+    std::string press_any_button {"Press any button to show the screen"};
+
+    [[nodiscard]] std::string format(message_e message, std::string_view game, std::string_view store) const;
+  };
+
+  struct scene_t {
+    std::string game;
+    art::source_t source;
+    texts_t texts;
+  };
+
+  struct frame_t {
+    std::uint64_t launch {0};
+    std::shared_ptr<const scene_t> scene;
+    std::string message;
+    std::string hint;  // Empty unless a press would help.
+    float opacity {1.0f};
+    float spinner_opacity {0.0f};
+    float spinner_turn {0.0f};  // 0 to 1.
+  };
+
+  /**
+   * @brief The state of one splash. Times are passed in so that it can be tested.
+   */
+  class splash_t {
+  public:
+    splash_t(std::uint64_t launch, scene_t scene, clock::time_point now);
+
+    void set_message(message_e message, std::string_view store);
+
+    /**
+     * @brief Fade to the application. Later calls have no effect.
+     * @return Whether this call started the fade.
+     */
+    bool reveal(clock::time_point now);
+
+    /**
+     * @brief Handle a press from a client.
+     * @return Whether it revealed the application.
+     */
+    bool press(clock::time_point now);
+
+    /**
+     * @brief What to draw, or nothing once the fade has finished.
+     */
+    [[nodiscard]] std::optional<frame_t> frame(clock::time_point now) const;
+
+    void mark_drawn(clock::time_point now);
+
+    [[nodiscard]] bool holds_input(clock::time_point now) const;
+
+  private:
+    std::uint64_t launch_;
+    std::shared_ptr<const scene_t> scene_;
+    clock::time_point start_;
+    std::optional<clock::time_point> first_drawn_;
+    std::optional<clock::time_point> last_drawn_;
+    std::optional<clock::time_point> revealed_;
+    message_e message_ {message_e::starting};
+    std::string store_;
+  };
+
+  // The splash of the running application. All functions are thread safe.
+
+  /**
+   * @brief Show a new splash, replacing any earlier one.
+   * @return Identifies this launch in the calls below, so that a late caller cannot affect the next one.
+   */
+  std::uint64_t show(scene_t scene);
+  void set_message(std::uint64_t launch, message_e message, std::string_view store = {});
+  void reveal(std::uint64_t launch, std::string_view reason);
+
+  /**
+   * @brief Remove the splash at once, for example because the application ended.
+   */
+  void remove();
+
+  std::optional<frame_t> current();
+  void mark_drawn();
+  bool holds_input();
+  void press();
+}  // namespace launch_splash

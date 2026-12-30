@@ -683,6 +683,11 @@ if(TARGET test_component_audio_snapshot)
         PROPERTIES LABELS "component" TIMEOUT 30)
 endif()
 
+sunshine_register_component(NAME test_component_launch_splash TEST_SOURCE unit/test_launch_splash.cpp
+    PRODUCT_SOURCES "${SUNSHINE_TEST_REPOSITORY_ROOT}/src/launch_splash.cpp"
+                    "${SUNSHINE_TEST_REPOSITORY_ROOT}/src/launch_splash_art.cpp"
+                    "${SUNSHINE_TEST_REPOSITORY_ROOT}/src/logging.cpp"
+                    "${SUNSHINE_TEST_REPOSITORY_ROOT}/src/logging_policy.cpp")
 sunshine_register_component(NAME test_component_stream_protocol TEST_SOURCE unit/test_stream.cpp
     PRODUCT_SOURCES "${SUNSHINE_TEST_REPOSITORY_ROOT}/src/stream_protocol.cpp")
 sunshine_register_component(NAME test_component_video_pacing TEST_SOURCE unit/test_video_pacing.cpp

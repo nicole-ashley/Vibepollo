@@ -1,0 +1,198 @@
+#include "src/launch_splash.h"
+#include "src/launch_splash_input.h"
+
+#include <gtest/gtest.h>
+
+namespace {
+  using namespace launch_splash;
+  using namespace std::chrono_literals;
+
+  art::image_t solid(const int width, const int height, const art::color_t color, const std::uint8_t alpha = 255) {
+    art::image_t image {width, height, {}};
+    for (int i = 0; i < width * height; ++i) {
+      image.bgra.insert(image.bgra.end(), {color.b, color.g, color.r, alpha});
+    }
+    return image;
+  }
+
+  const std::uint8_t *pixel(const art::image_t &image, const double x, const double y) {
+    return &image.bgra[(static_cast<std::size_t>(y * (image.height - 1)) * image.width + static_cast<std::size_t>(x * (image.width - 1))) * 4];
+  }
+
+  splash_t drawn_splash(const clock::time_point start) {
+    splash_t splash {7, {.game = "Game", .source = {}, .texts = {}}, start};
+    splash.mark_drawn(start);
+    return splash;
+  }
+
+  TEST(LaunchSplash, FadesOnceAndThenHasNothingToDraw) {
+    const auto start = clock::now();
+    auto splash = drawn_splash(start);
+    EXPECT_FLOAT_EQ(splash.frame(start + 10s)->opacity, 1.0f);
+    EXPECT_TRUE(splash.reveal(start + 10s));
+    EXPECT_FALSE(splash.reveal(start + 11s));
+    EXPECT_NEAR(splash.frame(start + 10s + fade_time / 2)->opacity, 0.5f, 0.01f);
+    EXPECT_FALSE(splash.frame(start + 10s + fade_time));
+  }
+
+  TEST(LaunchSplash, AlwaysEndsEvenWithoutADetector) {
+    const auto start = clock::now();
+    auto splash = drawn_splash(start);
+    EXPECT_TRUE(splash.frame(start + hard_limit - 1s));
+    EXPECT_FALSE(splash.frame(start + hard_limit + fade_time));
+    splash.mark_drawn(start + hard_limit);
+    EXPECT_FALSE(splash.holds_input(start + hard_limit));
+  }
+
+  TEST(LaunchSplash, SpinnerAppearsAfterADelayAndTurns) {
+    const auto start = clock::now();
+    const auto splash = drawn_splash(start);
+    EXPECT_FLOAT_EQ(splash.frame(start + 500ms)->spinner_opacity, 0.0f);
+    EXPECT_FLOAT_EQ(splash.frame(start + 2s)->spinner_opacity, 1.0f);
+    EXPECT_NE(splash.frame(start + 2s)->spinner_turn, splash.frame(start + 2100ms)->spinner_turn);
+  }
+
+  TEST(LaunchSplash, OnlyHoldsInputWhileAClientCanSeeIt) {
+    const auto start = clock::now();
+    splash_t splash {1, {}, start};
+    EXPECT_FALSE(splash.holds_input(start));
+    splash.mark_drawn(start + 1s);
+    EXPECT_TRUE(splash.holds_input(start + 1200ms));
+    EXPECT_FALSE(splash.holds_input(start + 2s));
+    splash.mark_drawn(start + 3s);
+    splash.reveal(start + 3s);
+    EXPECT_FALSE(splash.holds_input(start + 3s));
+  }
+
+  TEST(LaunchSplash, APressRevealsAfterTheGracePeriod) {
+    const auto start = clock::now();
+    auto splash = drawn_splash(start);
+    EXPECT_FALSE(splash.press(start + 400ms));
+    splash.mark_drawn(start + 2s);
+    EXPECT_TRUE(splash.press(start + 2s));
+    EXPECT_FALSE(splash.press(start + 2s));
+  }
+
+  TEST(LaunchSplash, MessagesNameTheGameAndOfferAPressOnlyWhenItHelps) {
+    const auto start = clock::now();
+    auto splash = drawn_splash(start);
+    EXPECT_EQ(splash.frame(start)->message, "Starting Game…");
+    EXPECT_TRUE(splash.frame(start)->hint.empty());
+    splash.set_message(message_e::needs_attention, "Xbox");
+    EXPECT_EQ(splash.frame(start)->message, "Xbox may need your attention");
+    EXPECT_FALSE(splash.frame(start)->hint.empty());
+  }
+
+  TEST(LaunchSplash, NamesAreNotTreatedAsPlaceholders) {
+    EXPECT_EQ(texts_t {}.format(message_e::starting, "{game} {store}", "Xbox"), "Starting {game} {store}…");
+  }
+
+  TEST(LaunchSplash, SwallowsAWholePressEvenWhenTheSplashEndsInBetween) {
+    input_filter_t filter;
+    auto down = filter.press(1, true, true);
+    EXPECT_FALSE(down.forward);
+    EXPECT_TRUE(down.pressed);
+    auto repeat = filter.press(1, true, false);
+    EXPECT_FALSE(repeat.forward);
+    EXPECT_FALSE(repeat.pressed);
+    EXPECT_FALSE(filter.press(1, false, false).forward);
+    EXPECT_TRUE(filter.press(1, true, false).forward);
+  }
+
+  TEST(LaunchSplash, ReleasesAKeyThatTheHostAlreadyHolds) {
+    input_filter_t filter;
+    EXPECT_TRUE(filter.press(1, true, false).forward);
+    EXPECT_TRUE(filter.press(1, false, true).forward);
+  }
+
+  TEST(LaunchSplash, ControllerButtonsAreSwallowedUntilReleased) {
+    input_filter_t filter;
+    auto pad = filter.controller(0, 0x1000, 0, 0, true);
+    EXPECT_TRUE(pad.pressed);
+    EXPECT_FALSE(pad.sticks);
+    EXPECT_EQ(pad.buttons, 0u);
+    // Same button still down: not another press.
+    EXPECT_FALSE(filter.controller(0, 0x1000, 0, 0, true).pressed);
+    // The splash is gone, but the button is still held. A second one works normally.
+    pad = filter.controller(0, 0x3000, 0, 0, false);
+    EXPECT_EQ(pad.buttons, 0x2000u);
+    EXPECT_TRUE(pad.sticks);
+    filter.controller(0, 0, 0, 0, false);
+    EXPECT_EQ(filter.controller(0, 0x1000, 0, 0, false).buttons, 0x1000u);
+  }
+
+  TEST(LaunchSplash, SticksDoNotPressButTriggersDo) {
+    input_filter_t filter;
+    EXPECT_FALSE(filter.controller(0, 0, 0, 0, true).pressed);
+    const auto pad = filter.controller(0, 0, 200, 0, true);
+    EXPECT_TRUE(pad.pressed);
+    EXPECT_EQ(pad.left_trigger, 0);
+    EXPECT_EQ(filter.controller(0, 0, 200, 90, false).left_trigger, 0);
+    EXPECT_EQ(filter.controller(0, 0, 200, 90, false).right_trigger, 90);
+  }
+
+  TEST(LaunchSplash, ControllersAreIndependent) {
+    input_filter_t filter;
+    filter.controller(0, 0x1000, 0, 0, true);
+    EXPECT_EQ(filter.controller(1, 0x1000, 0, 0, false).buttons, 0x1000u);
+  }
+
+  TEST(LaunchSplashArt, RecognisesArtworkByShape) {
+    EXPECT_EQ(art::classify({}), art::kind_e::none);
+    EXPECT_EQ(art::classify(solid(1920, 620, {1, 2, 3})), art::kind_e::background);
+    EXPECT_EQ(art::classify(solid(600, 900, {1, 2, 3})), art::kind_e::cover);
+    EXPECT_EQ(art::classify(solid(256, 256, {1, 2, 3})), art::kind_e::icon);
+    EXPECT_EQ(art::classify(solid(600, 900, {1, 2, 3}, 0)), art::kind_e::icon);
+  }
+
+  TEST(LaunchSplashArt, ShippedPicturesAreNotArtwork) {
+    EXPECT_TRUE(art::is_placeholder(""));
+    EXPECT_TRUE(art::is_placeholder("./assets/box.png"));
+    EXPECT_TRUE(art::is_placeholder("desktop.png"));
+    EXPECT_FALSE(art::is_placeholder("C:\\covers\\box.png"));
+  }
+
+  TEST(LaunchSplashArt, ReadsColors) {
+    EXPECT_EQ(art::parse_color("#102030"), (art::color_t {0x10, 0x20, 0x30}));
+    EXPECT_EQ(art::parse_color("aabbcc"), (art::color_t {0xAA, 0xBB, 0xCC}));
+    EXPECT_FALSE(art::parse_color("#12345"));
+    EXPECT_FALSE(art::parse_color("#12345g"));
+    EXPECT_FALSE(art::parse_color(""));
+  }
+
+  TEST(LaunchSplashArt, GreyIconsUseTheConfiguredColor) {
+    EXPECT_FALSE(art::dark_hue(solid(64, 64, {200, 200, 200})));
+    const auto red = art::dark_hue(solid(64, 64, {220, 30, 30}));
+    ASSERT_TRUE(red);
+    EXPECT_GT(red->r, red->g);
+    EXPECT_LT(red->r, 60);
+  }
+
+  TEST(LaunchSplashArt, PlainColorIsExactAndPicksReadableText) {
+    const auto light = art::compose({.image_path = {}, .color = {240, 230, 200}}, {}, 64, 36);
+    EXPECT_EQ(pixel(light.picture, 0.5, 0.5)[0], 200);
+    EXPECT_EQ(pixel(light.picture, 0.5, 0.5)[2], 240);
+    EXPECT_TRUE(light.dark_text);
+    EXPECT_TRUE(light.name_y);
+    EXPECT_FALSE(art::compose({}, {}, 64, 36).dark_text);
+  }
+
+  TEST(LaunchSplashArt, ACoverStandsOnADarkCopyWithoutTheName) {
+    const auto canvas = art::compose({}, solid(600, 900, {200, 100, 50}), 640, 360);
+    EXPECT_FALSE(canvas.name_y);
+    EXPECT_NEAR(pixel(canvas.picture, 0.5, 0.43)[2], 200, 2);
+    EXPECT_LT(pixel(canvas.picture, 0.05, 0.43)[2], 90);
+  }
+
+  TEST(LaunchSplashArt, AChosenImageFillsTheScreenWhateverItsShape) {
+    const auto canvas = art::compose({.image_path = {}, .chosen_by_user = true}, solid(600, 900, {200, 100, 50}), 640, 360);
+    EXPECT_FALSE(canvas.name_y);
+    EXPECT_NEAR(pixel(canvas.picture, 0.0, 0.1)[2], 200, 2);
+  }
+
+  TEST(LaunchSplashArt, HandlesTinyAndOddSizes) {
+    for (const auto &image : {solid(1, 1, {9, 9, 9}), solid(3000, 1, {9, 9, 9}), solid(1, 3000, {9, 9, 9})}) {
+      EXPECT_FALSE(art::compose({}, image, 33, 17).picture.empty());
+    }
+  }
+}  // namespace
