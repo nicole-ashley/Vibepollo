@@ -73,6 +73,17 @@
     "change": "Change"
   },
   "apps": {
+    "launch_splash": "Launch splash",
+    "launch_splash_desc": "What the stream shows while this application starts, until it displays its own picture. Pressing any button shows the screen immediately.",
+    "launch_splash_auto": "Automatic",
+    "launch_splash_image": "Custom image",
+    "launch_splash_plain": "Plain background",
+    "launch_splash_off": "Off",
+    "launch_splash_image_path": "Image path",
+    "launch_splash_image_path_desc": "Full path of an image file on the host. It fills the screen.",
+    "launch_splash_color": "Background color",
+    "launch_splash_any_window": "Show the application as soon as any window opens",
+    "launch_splash_any_window_desc": "Turn this on for applications that run in a window. Otherwise the splash waits until the application fills the screen.",
     "dualsense_haptics": "DualSense waveform haptics",
     "dualsense_haptics_desc": "Requires the optional DualSense USB audio and haptics installer component and a Moonlight client with waveform support. Windows games see a wired USB DualSense with HID and audio interfaces and can send native waveform haptics through its controller audio endpoint. Supports direct executables, Steam, Playnite, and desktop streaming. Missing drivers prevent launch. Start a new stream after changing this option.",
     "actions": "Actions",
@@ -417,6 +428,14 @@
     "output_name_default": "Primary display (default)"
   },
   "config": {
+    "launch_splash": "Launch splash",
+    "launch_splash_desc": "Cover the stream with the application's artwork while it starts, instead of showing the desktop and launchers. Each application can change this in its own settings.",
+    "launch_splash_image": "Splash image",
+    "launch_splash_image_desc": "Full path of an image file on the host, for applications that have no artwork.",
+    "launch_splash_image_always": "Use the splash image for every application",
+    "launch_splash_image_always_desc": "Show the splash image even for applications that have their own artwork.",
+    "launch_splash_color": "Splash background color",
+    "launch_splash_color_desc": "Used when an application has no artwork and no splash image is set. Six hexadecimal digits, such as #181a1f.",
     "app_focus_title": "Managed application focus",
     "app_focus_description": "Bring games launched from managed libraries to the foreground. Applies to Steam, Lutris and Playnite on their supported platforms.",
     "app_focus_attempts": "Focus count",

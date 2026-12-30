@@ -5428,6 +5428,22 @@ Allows streaming to continue when the encoder capability probe cannot complete.
 
 Keeps the selected audio sink as the system default while streaming.
 
+### launch_splash
+
+Covers a Windows stream with the application's artwork while the application starts, instead of showing the desktop and launchers. The splash fades away once the application fills the screen with its own picture, when a client presses any button, or after 45 seconds (90 while the application is visibly loading). That button press is not passed on to the host. Defaults to `enabled`. Each application can choose its own image or background, or turn the splash off.
+
+### launch_splash_color
+
+Background color of the launch splash when an application has no artwork and no splash image is set, as six hexadecimal digits. Defaults to `#181a1f`.
+
+### launch_splash_image
+
+Full path of an image that the launch splash shows for applications without artwork.
+
+### launch_splash_image_always
+
+Shows `launch_splash_image` for every application, even those with their own artwork. Defaults to `disabled`.
+
 ### legacy_ordering
 
 Enables legacy application ordering for clients and integrations that require it.

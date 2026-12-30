@@ -1,4 +1,14 @@
 {
+  "launch_splash": {
+    "waiting_for_controller": "コントローラーを待っています…",
+    "starting": "{game} を起動しています…",
+    "waiting_for_store": "{store} を待っています…",
+    "loading": "{game} を読み込んでいます…",
+    "needs_attention": "{store} で操作が必要な可能性があります",
+    "taking_longer": "通常より時間がかかっています",
+    "not_responding": "{game} が応答していません",
+    "press_any_button": "いずれかのボタンを押すと画面を表示します"
+  },
   "_common": {
     "all": "すべて",
     "apply": "適用",

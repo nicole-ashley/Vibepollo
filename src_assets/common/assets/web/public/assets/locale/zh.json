@@ -1,4 +1,14 @@
 {
+  "launch_splash": {
+    "waiting_for_controller": "正在等待控制器…",
+    "starting": "正在启动 {game}…",
+    "waiting_for_store": "正在等待 {store}…",
+    "loading": "{game} 正在加载…",
+    "needs_attention": "{store} 可能需要您处理",
+    "taking_longer": "用时比平常更长",
+    "not_responding": "{game} 没有响应",
+    "press_any_button": "按任意按钮显示屏幕"
+  },
   "_common": {
     "all": "所有的",
     "apply": "应用",

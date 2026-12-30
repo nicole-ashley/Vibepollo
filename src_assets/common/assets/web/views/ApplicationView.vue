@@ -116,6 +116,10 @@ interface EditorForm {
   lutrisServiceId: string;
   elevated: boolean;
   dualsenseHaptics: boolean;
+  launchSplash: string;
+  launchSplashImage: string;
+  launchSplashColor: string;
+  launchSplashAnyWindow: boolean;
   autoDetach: boolean;
   waitAll: boolean;
   excludeGlobalPrepCmd: boolean;
@@ -379,6 +383,7 @@ let formHydrationEpoch = 0;
 let gameCloseTimer: number | null = null;
 let selectedSteamArtworkRequest: Promise<void> | undefined;
 const form = reactive<EditorForm>(emptyForm());
+const launchSplashModes = ['auto', 'image', 'plain', 'off'];
 const resolutionInputMode = ref<'factor' | 'percent'>('factor');
 const overrideMetadata = ref<FrameGenMetadata>({});
 const originalRtxHdrLiveOverrides = ref<Record<string, unknown>>({});
@@ -389,6 +394,13 @@ let liveRtxHdrSuppress = false;
 let liveRtxHdrLastSentKey = '';
 let liveRtxHdrQueue: Promise<void> = Promise.resolve();
 const hostDisplayConfig = ref<FrameGenConfig | null>(null);
+const launchSplashColorModel = computed({
+  get: () =>
+    form.launchSplashColor || asString(hostDisplayConfig.value?.launch_splash_color) || '#181a1f',
+  set: (value: string) => {
+    form.launchSplashColor = value;
+  },
+});
 const displayDevices = ref<DisplayDevice[]>([]);
 const displayDevicesLoading = ref(false);
 const displayDevicesLoaded = ref(false);
@@ -1245,6 +1257,10 @@ const editableKeys = new Set([
   'lutris-service-id',
   'elevated',
   'dualsense-haptics',
+  'launch-splash',
+  'launch-splash-image',
+  'launch-splash-color',
+  'launch-splash-any-window',
   'auto-detach',
   'wait-all',
   'exclude-global-prep-cmd',
@@ -1335,6 +1351,10 @@ function emptyForm(): EditorForm {
     lutrisServiceId: '',
     elevated: false,
     dualsenseHaptics: false,
+    launchSplash: 'auto',
+    launchSplashImage: '',
+    launchSplashColor: '',
+    launchSplashAnyWindow: false,
     autoDetach: true,
     waitAll: true,
     excludeGlobalPrepCmd: false,
@@ -1789,6 +1809,10 @@ function hydrate(app: AppRecord): void {
     lutrisServiceId: asString(app['lutris-service-id']),
     elevated: asBoolean(app.elevated),
     dualsenseHaptics: asBoolean(app['dualsense-haptics']),
+    launchSplash: asString(app['launch-splash']) || 'auto',
+    launchSplashImage: asString(app['launch-splash-image']),
+    launchSplashColor: asString(app['launch-splash-color']),
+    launchSplashAnyWindow: asBoolean(app['launch-splash-any-window']),
     autoDetach: hasExplicitAutoDetach ? asBoolean(app['auto-detach']) : true,
     waitAll: hasExplicitWaitAll ? asBoolean(app['wait-all']) : true,
     excludeGlobalPrepCmd: asBoolean(app['exclude-global-prep-cmd']),
@@ -1987,6 +2011,8 @@ function buildPayload(): AppRecord {
       : form.cmd,
     elevated: form.elevated,
     'dualsense-haptics': form.dualsenseHaptics,
+    'launch-splash': form.launchSplash,
+    'launch-splash-any-window': form.launchSplashAnyWindow,
     'auto-detach': form.autoDetach,
     'wait-all': form.waitAll,
     'exclude-global-prep-cmd': form.excludeGlobalPrepCmd,
@@ -2027,6 +2053,8 @@ function buildPayload(): AppRecord {
   setOptionalString(payload, 'display-output', form.displayOutput);
   setOptionalString(payload, 'working-dir', form.workingDir);
   setOptionalString(payload, 'image-path', form.imagePath);
+  setOptionalString(payload, 'launch-splash-image', form.launchSplashImage);
+  setOptionalString(payload, 'launch-splash-color', form.launchSplashColor);
   setOptionalString(payload, 'playnite-icon-path', form.playniteIconPath);
   setOptionalString(payload, 'playnite-id', form.playniteId);
   setOptionalString(payload, 'playnite-managed', form.playniteManaged);
@@ -3610,6 +3638,58 @@ onBeforeUnmount(() => {
               <input id="app-elevated" v-model="form.elevated" type="checkbox" />
               <span class="vs-switch__track" aria-hidden="true" />
               <span class="vs-sr-only">{{ t('ui.application.fields.elevated.label') }}</span>
+            </label>
+          </SettingRow>
+        </div>
+      </section>
+
+      <section v-if="isWindowsHost" class="editor-section" aria-labelledby="launch-splash-heading">
+        <div class="editor-section__heading">
+          <h2 id="launch-splash-heading">{{ t('apps.launch_splash') }}</h2>
+          <p>{{ t('apps.launch_splash_desc') }}</p>
+        </div>
+        <div class="editor-group">
+          <SettingRow :label="t('apps.launch_splash')" control-id="app-launch-splash">
+            <select id="app-launch-splash" v-model="form.launchSplash" class="vs-select">
+              <option v-for="value in launchSplashModes" :key="value" :value="value">
+                {{ t(`apps.launch_splash_${value}`) }}
+              </option>
+            </select>
+          </SettingRow>
+          <SettingRow
+            v-if="form.launchSplash === 'image'"
+            :label="t('apps.launch_splash_image_path')"
+            :description="t('apps.launch_splash_image_path_desc')"
+            control-id="app-launch-splash-image"
+          >
+            <input
+              id="app-launch-splash-image"
+              v-model="form.launchSplashImage"
+              class="vs-input vs-monospace"
+              type="text"
+            />
+          </SettingRow>
+          <SettingRow
+            v-if="form.launchSplash === 'plain'"
+            :label="t('apps.launch_splash_color')"
+            control-id="app-launch-splash-color"
+          >
+            <input id="app-launch-splash-color" v-model="launchSplashColorModel" type="color" />
+          </SettingRow>
+          <SettingRow
+            v-if="form.launchSplash !== 'off'"
+            :label="t('apps.launch_splash_any_window')"
+            :description="t('apps.launch_splash_any_window_desc')"
+            control-id="app-launch-splash-any-window"
+          >
+            <label class="vs-switch">
+              <input
+                id="app-launch-splash-any-window"
+                v-model="form.launchSplashAnyWindow"
+                type="checkbox"
+              />
+              <span class="vs-switch__track" aria-hidden="true" />
+              <span class="vs-sr-only">{{ t('apps.launch_splash_any_window') }}</span>
             </label>
           </SettingRow>
         </div>

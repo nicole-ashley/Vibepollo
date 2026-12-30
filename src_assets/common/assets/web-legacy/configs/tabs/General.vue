@@ -246,6 +246,32 @@ function removeServerCommand(index: number) {
       </div>
     </div>
 
+    <template v-if="platform === 'windows'">
+      <ConfigFieldRenderer
+        v-model="config.launch_splash"
+        setting-key="launch_splash"
+        class="mb-3"
+      />
+
+      <ConfigFieldRenderer
+        v-model="config.launch_splash_image"
+        setting-key="launch_splash_image"
+        class="mb-3"
+      />
+
+      <ConfigFieldRenderer
+        v-model="config.launch_splash_image_always"
+        setting-key="launch_splash_image_always"
+        class="mb-3"
+      />
+
+      <ConfigFieldRenderer
+        v-model="config.launch_splash_color"
+        setting-key="launch_splash_color"
+        class="mb-3"
+      />
+    </template>
+
     <ConfigFieldRenderer
       v-model="config.enable_pairing"
       setting-key="enable_pairing"

@@ -1,4 +1,14 @@
 {
+  "launch_splash": {
+    "waiting_for_controller": "Oyun kumandanız bekleniyor…",
+    "starting": "{game} başlatılıyor…",
+    "waiting_for_store": "{store} bekleniyor…",
+    "loading": "{game} yükleniyor…",
+    "needs_attention": "{store} ilginizi gerektirebilir",
+    "taking_longer": "Bu işlem normalden uzun sürüyor",
+    "not_responding": "{game} yanıt vermiyor",
+    "press_any_button": "Ekranı göstermek için herhangi bir düğmeye basın"
+  },
   "_common": {
     "all": "Tümü",
     "apply": "Uygula",

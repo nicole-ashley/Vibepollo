@@ -1,4 +1,14 @@
 {
+  "launch_splash": {
+    "waiting_for_controller": "Очікування контролера…",
+    "starting": "Запуск {game}…",
+    "waiting_for_store": "Очікування {store}…",
+    "loading": "{game} завантажується…",
+    "needs_attention": "Можливо, {store} потребує вашої уваги",
+    "taking_longer": "Це триває довше, ніж зазвичай",
+    "not_responding": "{game} не відповідає",
+    "press_any_button": "Натисніть будь-яку кнопку, щоб показати екран"
+  },
   "_common": {
     "all": "Всі",
     "apply": "Застосувати",

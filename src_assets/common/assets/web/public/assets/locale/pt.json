@@ -1,4 +1,14 @@
 {
+  "launch_splash": {
+    "waiting_for_controller": "À espera do seu comando…",
+    "starting": "A iniciar {game}…",
+    "waiting_for_store": "À espera de {store}…",
+    "loading": "{game} está a carregar…",
+    "needs_attention": "{store} pode precisar da sua atenção",
+    "taking_longer": "Está a demorar mais do que o habitual",
+    "not_responding": "{game} não está a responder",
+    "press_any_button": "Prima qualquer botão para mostrar o ecrã"
+  },
   "_common": {
     "all": "TODOS",
     "apply": "Aplicar",

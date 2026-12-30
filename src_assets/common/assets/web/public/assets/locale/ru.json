@@ -1,4 +1,14 @@
 {
+  "launch_splash": {
+    "waiting_for_controller": "Ожидание контроллера…",
+    "starting": "Запуск {game}…",
+    "waiting_for_store": "Ожидание {store}…",
+    "loading": "{game} загружается…",
+    "needs_attention": "Возможно, {store} требует вашего внимания",
+    "taking_longer": "Это занимает больше времени, чем обычно",
+    "not_responding": "{game} не отвечает",
+    "press_any_button": "Нажмите любую кнопку, чтобы показать экран"
+  },
   "_common": {
     "all": "Все",
     "apply": "Применить",
