@@ -28,7 +28,7 @@ namespace platf::launch_reveal::policy {
   // for a small logo on black, and well above a mouse cursor.
   constexpr double minimum_detail = 0.005;
   // Share that must differ from the pre-window picture to prove that a blank window covers it.
-  constexpr double minimum_blanked = 0.01;
+  constexpr double minimum_blanked = 0.02;
   // Title bars, the taskbar and launcher pop-ups sit at the edges and are not the game's picture.
   constexpr double ignored_side = 0.0625;
   constexpr double ignored_top_and_bottom = 0.0834;
@@ -174,7 +174,7 @@ namespace platf::launch_reveal::policy {
   const char *state_name(state_e state);
 
   /**
-   * @param painted Whether the window has already replaced the picture from before it.
+   * @param painted Whether the window is known to have replaced the picture from before it.
    */
   state_e classify(const observation_t &observation, double required_coverage, bool painted = false);
 
@@ -182,7 +182,7 @@ namespace platf::launch_reveal::policy {
    * @brief Whether the window shows one plain colour where there was something else before.
    *
    * Logos on black barely change a dark desktop, but the black screen before them
-   * proves that the desktop is gone.
+   * shows how much changes when the desktop is gone.
    */
   bool blanked(const observation_t &observation);
 
@@ -214,7 +214,8 @@ namespace platf::launch_reveal::policy {
     std::optional<clock::time_point> ready_since_;
     std::optional<clock::time_point> under_taskbar_since_;
     std::uintptr_t window_ {0};
-    bool painted_ {false};
+    // How much a blank screen from this window changed the picture.
+    std::optional<double> blank_changed_;
     bool timed_out_ {false};
     bool revealed_ {false};
     state_e state_ {state_e::no_window};

@@ -219,11 +219,15 @@ namespace platf::launch_reveal::policy {
     state_ = classify(observation, required_coverage_);
     // Only this window, for as long as it stays in place: another one starts without a picture.
     if (state_ < state_e::under_taskbar || observation.window != window_) {
-      painted_ = false;
+      blank_changed_.reset();
     }
     window_ = observation.window;
-    painted_ = painted_ || (state_ >= state_e::unchanged && blanked(observation));
-    state_ = classify(observation, required_coverage_, painted_);
+    if (state_ >= state_e::unchanged && blanked(observation)) {
+      blank_changed_ = observation.changed;
+    }
+    // Windows can show the desktop again after a blank screen, and then nearly nothing differs.
+    const bool painted = blank_changed_ && observation.changed && *observation.changed >= *blank_changed_ / 2;
+    state_ = classify(observation, required_coverage_, painted);
     if (revealed_) {
       return result_e::done;
     }

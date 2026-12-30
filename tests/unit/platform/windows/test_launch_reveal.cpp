@@ -217,9 +217,32 @@ namespace {
     seen.window = 2;
     EXPECT_EQ(at(5s, 0.02, 0.20), reveal_t::result_e::waiting);
     EXPECT_EQ(reveal.state(), state_e::unchanged);
-    at(6s, 0.55, 0.0);
-    at(7s, 0.22, 0.06);
-    EXPECT_EQ(at(8s, 0.22, 0.06), reveal_t::result_e::reveal);
+    // The black screen alone changes enough here, but the logos hide some of that change.
+    at(6s, 0.32, 0.0);
+    at(7s, 0.28, 0.06);
+    EXPECT_EQ(at(8s, 0.28, 0.06), reveal_t::result_e::reveal);
+  }
+
+  TEST(LaunchReveal, ADesktopThatReturnsAfterABlankScreenDoesNotReveal) {
+    const auto start = clock::now();
+    // Recorded from a game on a dark wallpaper: changed and detail, every 100 ms from each time on.
+    struct step_t {
+      std::chrono::milliseconds until;
+      double changed;
+      double detail;
+    };
+
+    for (const double blank : {0.35, 0.18}) {
+      reveal_t reveal {start, fullscreen_coverage};
+      auto time = 13'600ms;
+      for (const auto &step : {step_t {13'800ms, 0.0, 0.12}, step_t {14'900ms, blank, 0.0}, step_t {16'800ms, 0.0, 0.12}, step_t {20'300ms, blank, 0.0}}) {
+        for (; time < step.until; time += 100ms) {
+          EXPECT_EQ(reveal.update({.now = start + time, .window_present = true, .window = 1, .coverage = 1.0, .changed = step.changed, .detail = step.detail}), reveal_t::result_e::waiting) << time.count();
+        }
+      }
+      reveal.update({.now = start + time, .window_present = true, .window = 1, .coverage = 1.0, .changed = blank, .detail = 0.01});
+      EXPECT_EQ(reveal.update({.now = start + time + 500ms, .window_present = true, .window = 1, .coverage = 1.0, .changed = blank, .detail = 0.01}), reveal_t::result_e::reveal);
+    }
   }
 
   TEST(LaunchReveal, AnythingOnAPlainDesktopIsNew) {
