@@ -34,7 +34,7 @@ namespace launch_splash::software {
     const int width = canvas_->picture.width;
     const int height = canvas_->picture.height;
     const double radius = height * canvas_->spinner_radius;
-    const double half_width = std::max(radius * 0.11, 1.0);
+    const double half_width = std::max(radius * 0.0625, 1.0);
     const double center_x = width / 2.0;
     const double center_y = height * canvas_->spinner_y;
     const double reach = radius + half_width + 1;
@@ -50,10 +50,11 @@ namespace launch_splash::software {
         const double dx = x + 0.5 - center_x;
         const double dy = y + 0.5 - center_y;
         const double ring = std::clamp(half_width + 0.5 - std::abs(std::hypot(dx, dy) - radius), 0.0, 1.0);
-        // Brightest at the head, fading behind it.
-        const double turn = std::atan2(dx, -dy) / (2 * std::numbers::pi) - frame.spinner_turn;
-        const double behind = turn - std::floor(turn);
-        const double alpha = ring * (0.2 + 0.8 * std::clamp((behind - 0.25) / 0.75, 0.0, 1.0)) * frame.spinner_opacity;
+        // One bright quarter, with its ends smoothed over a pixel.
+        const double turn = std::atan2(dx, -dy) / (2 * std::numbers::pi) - frame.spinner_turn + 0.5;
+        const double from_middle = std::abs(turn - std::floor(turn) - 0.5);
+        const double bright = std::clamp((0.125 - from_middle) * 2 * std::numbers::pi * radius + 0.5, 0.0, 1.0);
+        const double alpha = ring * std::lerp(0.28, 0.9, bright) * frame.spinner_opacity;
         for (int c = 0; c < 3; ++c) {
           splash_[pixel + c] = mix(base_[pixel + c], text, static_cast<int>(std::lround(alpha * 255)));
         }

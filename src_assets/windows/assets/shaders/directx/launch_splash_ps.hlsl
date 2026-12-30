@@ -27,15 +27,17 @@ float3 RemoveSRGBCurve(float3 x)
     return x < 0.04045 ? x / 12.92 : pow((abs(x) + 0.055) / 1.055, 2.4);
 }
 
+// Looks like the spinner of the web interface's stream page.
 float spinner(float2 position)
 {
     float2 offset = position - spinner_center;
-    float half_width = max(spinner_radius * 0.11, 1.0);
+    float half_width = max(spinner_radius * 0.0625, 1.0);
     float ring = saturate(half_width + 0.5 - abs(length(offset) - spinner_radius));
-    // Brightest at the head, fading behind it.
+    // One bright quarter, with its ends smoothed over a pixel.
     float angle = atan2(offset.x, -offset.y) / 6.2831853;
-    float behind = frac(angle - spinner_turn);
-    return ring * (0.2 + 0.8 * saturate((behind - 0.25) / 0.75)) * spinner_opacity;
+    float from_middle = abs(frac(angle - spinner_turn + 0.5) - 0.5);
+    float bright = saturate((0.125 - from_middle) * 6.2831853 * spinner_radius + 0.5);
+    return ring * lerp(0.28, 0.9, bright) * spinner_opacity;
 }
 
 // Undoes rotate_texture_steps in base_vs.hlsl, which has the opposite sign.

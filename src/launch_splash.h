@@ -26,7 +26,7 @@ namespace launch_splash {
   // Fast launches should not flash a spinner.
   constexpr std::chrono::seconds spinner_delay {1};
   constexpr std::chrono::milliseconds spinner_fade_time {300};
-  constexpr std::chrono::milliseconds spinner_turn_time {1100};
+  constexpr std::chrono::milliseconds spinner_turn_time {800};
   constexpr std::chrono::milliseconds frame_interval {33};
   // The button that started the application in the client can still be held.
   constexpr std::chrono::seconds press_grace {1};

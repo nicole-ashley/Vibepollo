@@ -330,7 +330,7 @@ namespace {
     EXPECT_EQ(pixel(picture, 7, 90), (art::color_t {255, 255, 255}));
     EXPECT_EQ(pixel(picture, 8, 90), (art::color_t {100, 50, 0}));
 
-    // The spinner's head is at the top and moves clockwise without leaving a trail.
+    // The spinner's bright quarter starts at the top and moves clockwise without leaving a trail.
     canvas->spinner_radius = 0.1;
     frame.spinner_opacity = 1;
     picture = blender.draw(frame, captured.data(), 900);
