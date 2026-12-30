@@ -245,6 +245,7 @@ namespace platf::launch_reveal::policy {
 
   private:
     clock::time_point start_;
+    std::optional<clock::time_point> loading_since_;
     clock::time_point candidate_since_ {start_};
     message_e candidate_ {message_e::starting};
     message_e shown_ {message_e::starting};

@@ -164,8 +164,26 @@ namespace {
     EXPECT_FALSE(at(20s));
     EXPECT_TRUE(at(22s));
     EXPECT_EQ(message.shown(), message_e::loading);
-    EXPECT_FALSE(at(30s));
-    EXPECT_TRUE(at(32s));
+    // Counted from when the game window appeared.
+    EXPECT_FALSE(at(32s));
+    EXPECT_FALSE(at(50s));
+    EXPECT_TRUE(at(52s));
+    EXPECT_EQ(message.shown(), message_e::taking_longer);
+  }
+
+  TEST(LaunchReveal, ALateGameWindowCountsAsLoadingAgain) {
+    const clock::time_point start {};
+    message_t message(start);
+    message.update({.now = start + 31s});
+    message.update({.now = start + 33s});
+    EXPECT_EQ(message.shown(), message_e::taking_longer);
+    message.update({.now = start + 40s, .game_window = true});
+    message.update({.now = start + 42s, .game_window = true});
+    EXPECT_EQ(message.shown(), message_e::loading);
+    // Loading itself can be slow too, and a window that comes and goes does not start it over.
+    message.update({.now = start + 60s});
+    message.update({.now = start + 70s, .game_window = true});
+    message.update({.now = start + 72s, .game_window = true});
     EXPECT_EQ(message.shown(), message_e::taking_longer);
   }
 

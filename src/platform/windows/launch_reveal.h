@@ -44,7 +44,8 @@ namespace platf::launch_reveal {
    *
    * `copy` must run while the frame's keyed mutex is held and `publish` may run after
    * it is released, both on the thread that owns the device context. Neither
-   * touches pipeline state.
+   * touches pipeline state. `publish` must also run regularly while no new frames arrive:
+   * the last frame before the screen goes still may have come too soon after another.
    */
   class frame_tap_t {
   public:
@@ -63,6 +64,7 @@ namespace platf::launch_reveal {
     DXGI_FORMAT format_ {DXGI_FORMAT_UNKNOWN};
     bool failed_ {false};
     bool copied_ {false};
-    policy::clock::time_point last_copy_ {};
+    policy::clock::time_point copy_time_ {};
+    policy::clock::time_point last_publish_ {};
   };
 }  // namespace platf::launch_reveal

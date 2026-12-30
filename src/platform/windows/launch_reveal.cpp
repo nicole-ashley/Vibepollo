@@ -29,7 +29,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <set>
 #include <thread>
 #include <vector>
 
@@ -137,6 +136,12 @@ namespace platf::launch_reveal {
       std::string matched_by;  // Empty when the process does not belong to the game.
     };
 
+    // When a window was first seen, and the picture from just before.
+    struct sighting_t {
+      policy::clock::time_point time;
+      std::shared_ptr<const frame_t> before;
+    };
+
     struct window_t {
       HWND handle {};
       DWORD pid {0};
@@ -199,7 +204,7 @@ namespace platf::launch_reveal {
       void run(const std::stop_token stop) {
         refresh_game();
         for (const auto &window : enumerate({})) {
-          known_windows_.insert(window.handle);
+          known_windows_.try_emplace(window.handle, sighting_t {start_, nullptr});
         }
         std::mutex mutex;
         std::condition_variable_any wake;
@@ -228,7 +233,11 @@ namespace platf::launch_reveal {
         const auto frame = frames_.empty() ? nullptr : frames_.newest();
         const auto windows = enumerate(frame ? std::optional(frame->display) : std::nullopt);
         for (const auto &window : windows) {
-          if (known_windows_.insert(window.handle).second && !window.passive && window.process.matched_by.empty()) {
+          const bool is_new = !known_windows_.contains(window.handle);
+          if (is_new) {
+            known_windows_.emplace(window.handle, sighting_t {now_, frames_.at(now_ - baseline_margin).value_or(nullptr)});
+          }
+          if (is_new && !window.passive && window.process.matched_by.empty()) {
             last_new_window_ = now_;
           }
         }
@@ -324,13 +333,15 @@ namespace platf::launch_reveal {
           return result;
         }
 
+        // A window can be on screen for a while before it is known to belong to the game.
+        const auto &sighting = known_windows_.at(game->handle);
         if (!game_first_seen_) {
-          game_first_seen_ = now_;
-          baseline_ = frames_.at(now_ - baseline_margin).value_or(nullptr);
+          game_first_seen_ = sighting.time;
+          baseline_ = sighting.before;
         }
         if (game->handle != game_window_) {
           game_window_ = game->handle;
-          game_window_since_ = now_;
+          game_window_since_ = sighting.time;
           log(std::format("application window: {} [class {}], matched by {}", file_name(game->process.exe), game->window_class, game->process.matched_by));
         }
 
@@ -507,7 +518,7 @@ namespace platf::launch_reveal {
       std::string resolved_dir_;
       std::string package_name_;
       std::map<DWORD, std::pair<policy::clock::time_point, process_t>> processes_;
-      std::set<HWND> known_windows_;
+      std::map<HWND, sighting_t> known_windows_;
 
       HWND game_window_ {};
       policy::clock::time_point game_window_since_ {};
@@ -590,11 +601,6 @@ namespace platf::launch_reveal {
     if (failed_ || !g_watching.load(std::memory_order_relaxed) || !device || !context || !frame) {
       return;
     }
-    const auto now = policy::clock::now();
-    if (now - last_copy_ < frame_interval) {
-      return;
-    }
-    last_copy_ = now;
     D3D11_TEXTURE2D_DESC desc {};
     frame->GetDesc(&desc);
     if (!prepare(device, desc)) {
@@ -603,13 +609,17 @@ namespace platf::launch_reveal {
       return;
     }
     context->CopySubresourceRegion(mips_.get(), 0, 0, 0, 0, frame, 0, nullptr);
+    copy_time_ = policy::clock::now();
     copied_ = true;
   }
 
   void frame_tap_t::publish(ID3D11DeviceContext *context, const RECT &display_rect) {
-    if (!std::exchange(copied_, false)) {
+    const auto now = policy::clock::now();
+    if (!copied_ || now - last_publish_ < frame_interval) {
       return;
     }
+    copied_ = false;
+    last_publish_ = now;
     if (level_ > 0) {
       context->GenerateMips(mips_view_.get());
     }
@@ -621,7 +631,7 @@ namespace platf::launch_reveal {
       return;
     }
     auto frame = std::make_shared<frame_t>();
-    frame->time = last_copy_;
+    frame->time = copy_time_;
     frame->display = display_rect;
     policy::picture_t picture;
     picture.width = static_cast<int>(std::max(source_width_ >> level_, 1u));

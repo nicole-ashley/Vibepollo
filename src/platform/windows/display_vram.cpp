@@ -607,11 +607,18 @@ namespace platf::dxgi {
       return splash_visible || (display_is_upright() && ::launch_splash::current());
     }
 
+    void publish_to_reveal() {
+      if (display) {
+        reveal_tap.publish(device_ctx.get(), {display->offset_x, display->offset_y, display->offset_x + display->width, display->offset_y + display->height});
+      }
+    }
+
     /**
      * @brief Update the encoder's texture without a new captured picture.
      */
     int redraw_splash(platf::converted_frame_t &converted) {
       converted = {};
+      publish_to_reveal();
       const auto frame = display_is_upright() ? ::launch_splash::current() : std::nullopt;
       auto *input = splash_renderer.remembered();
       auto surface = input ? splash_renderer.remembered_surface() : empty_splash_surface();
@@ -1004,8 +1011,8 @@ namespace platf::dxgi {
 
       unbind_shader_resource();
 
-      if (splash_allowed && display) {
-        reveal_tap.publish(device_ctx.get(), {display->offset_x, display->offset_y, display->offset_x + display->width, display->offset_y + display->height});
+      if (splash_allowed) {
+        publish_to_reveal();
       }
 
       return 0;

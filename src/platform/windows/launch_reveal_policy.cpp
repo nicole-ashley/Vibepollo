@@ -242,6 +242,10 @@ namespace platf::launch_reveal::policy {
   }
 
   bool message_t::update(const activity_t &activity) {
+    // The first game window is progress, so loading gets its own time before it counts as slow.
+    if (activity.game_window && !loading_since_) {
+      loading_since_ = activity.now;
+    }
     auto next = message_e::starting;
     if (activity.frozen_since && activity.now - *activity.frozen_since >= not_responding_delay) {
       next = message_e::not_responding;
@@ -249,7 +253,7 @@ namespace platf::launch_reveal::policy {
       next = message_e::needs_attention;
     } else if (!activity.game_window && activity.store_idle_since && activity.now - *activity.store_idle_since >= attention_delay) {
       next = message_e::needs_attention;
-    } else if (activity.now - start_ >= taking_longer_delay) {
+    } else if (activity.now - loading_since_.value_or(start_) >= taking_longer_delay) {
       next = message_e::taking_longer;
     } else if (activity.game_window) {
       next = message_e::loading;
