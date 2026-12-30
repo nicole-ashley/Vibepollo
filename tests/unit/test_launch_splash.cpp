@@ -1,6 +1,9 @@
 #include "src/launch_splash.h"
 #include "src/launch_splash_input.h"
+#include "src/launch_splash_scene.h"
 
+#include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 
 namespace {
@@ -135,6 +138,42 @@ namespace {
     input_filter_t filter;
     filter.controller(0, 0x1000, 0, 0, true);
     EXPECT_EQ(filter.controller(1, 0x1000, 0, 0, false).buttons, 0x1000u);
+  }
+
+  TEST(LaunchSplashScene, PrefersTheApplicationsChoiceThenItsArtworkThenTheGlobalImage) {
+    EXPECT_EQ(choose_source({"image", "mine.png", ""}, {}, "cover.png")->image_path, "mine.png");
+    EXPECT_TRUE(choose_source({"image", "mine.png", ""}, {}, "cover.png")->chosen_by_user);
+    EXPECT_EQ(choose_source({}, {.image = "all.png"}, "cover.png")->image_path, "cover.png");
+    EXPECT_FALSE(choose_source({}, {.image = "all.png"}, "cover.png")->chosen_by_user);
+    EXPECT_EQ(choose_source({}, {.image = "all.png"}, "")->image_path, "all.png");
+    EXPECT_EQ(choose_source({}, {.image = "all.png", .always_use_image = true}, "cover.png")->image_path, "all.png");
+    EXPECT_EQ(choose_source({"image", "", ""}, {}, "cover.png")->image_path, "cover.png");
+  }
+
+  TEST(LaunchSplashScene, PlainBackgroundUsesNoImage) {
+    const auto source = choose_source({"plain", "mine.png", "#102030"}, {.image = "all.png", .always_use_image = true}, "cover.png");
+    EXPECT_TRUE(source->image_path.empty());
+    EXPECT_EQ(source->color, (art::color_t {0x10, 0x20, 0x30}));
+    EXPECT_EQ(choose_source({"plain", "", ""}, {.color = "#040506"}, "")->color, (art::color_t {4, 5, 6}));
+  }
+
+  TEST(LaunchSplashScene, CanBeTurnedOff) {
+    EXPECT_FALSE(choose_source({"off", "", ""}, {}, ""));
+    EXPECT_FALSE(choose_source({}, {.enabled = false}, ""));
+    EXPECT_TRUE(choose_source({"unknown", "", ""}, {}, ""));
+  }
+
+  TEST(LaunchSplashScene, MissingTranslationsStayEnglish) {
+    const auto directory = std::filesystem::temp_directory_path() / "launch-splash-locale-test";
+    std::filesystem::create_directories(directory);
+    std::ofstream(directory / "xx.json") << R"({"launch_splash": {"starting": "Go {game}", "loading": 4}})";
+    std::ofstream(directory / "yy.json") << "not json";
+    EXPECT_EQ(load_texts(directory, "xx").starting, "Go {game}");
+    EXPECT_EQ(load_texts(directory, "xx").loading, texts_t {}.loading);
+    EXPECT_EQ(load_texts(directory, "yy").starting, texts_t {}.starting);
+    EXPECT_EQ(load_texts(directory, "zz").starting, texts_t {}.starting);
+    EXPECT_EQ(load_texts(directory, "../xx").starting, texts_t {}.starting);
+    std::filesystem::remove_all(directory);
   }
 
   TEST(LaunchSplashArt, RecognisesArtworkByShape) {

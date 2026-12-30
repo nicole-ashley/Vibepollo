@@ -109,6 +109,11 @@ namespace launch_splash {
 
     void mark_drawn(clock::time_point now);
 
+    /**
+     * @brief Whether nothing has revealed the application yet.
+     */
+    [[nodiscard]] bool showing(clock::time_point now) const;
+
     [[nodiscard]] bool holds_input(clock::time_point now) const;
 
   private:
@@ -131,6 +136,11 @@ namespace launch_splash {
   std::uint64_t show(scene_t scene);
   void set_message(std::uint64_t launch, message_e message, std::string_view store = {});
   void reveal(std::uint64_t launch, std::string_view reason);
+
+  /**
+   * @brief Whether this launch's splash still hides the screen.
+   */
+  bool showing(std::uint64_t launch);
 
   /**
    * @brief Remove the splash at once, for example because the application ended.

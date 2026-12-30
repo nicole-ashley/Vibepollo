@@ -102,8 +102,12 @@ namespace launch_splash {
     last_drawn_ = now;
   }
 
+  bool splash_t::showing(const clock::time_point now) const {
+    return !revealed_ && now - start_ < hard_limit;
+  }
+
   bool splash_t::holds_input(const clock::time_point now) const {
-    return !revealed_ && now - start_ < hard_limit && last_drawn_ && now - *last_drawn_ < drawn_recently;
+    return showing(now) && last_drawn_ && now - *last_drawn_ < drawn_recently;
   }
 
   std::uint64_t show(scene_t scene) {
@@ -125,6 +129,11 @@ namespace launch_splash {
     if (g_splash && launch == g_launch && g_splash->reveal(clock::now())) {
       BOOST_LOG(info) << "Launch splash: revealing the application: " << reason;
     }
+  }
+
+  bool showing(const std::uint64_t launch) {
+    std::lock_guard lock(g_mutex);
+    return g_splash && launch == g_launch && g_splash->showing(clock::now());
   }
 
   void remove() {

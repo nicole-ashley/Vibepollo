@@ -57,6 +57,7 @@
 #include "deferred_action.h"
 #include "file_handler.h"
 #include "globals.h"
+#include "launch_splash_scene.h"
 #include "logging.h"
 #include "platform/common.h"
 #if defined(_WIN32) || defined(__linux__)
@@ -70,6 +71,7 @@
   #include "platform/windows/display.h"
   #include "platform/windows/frame_limiter.h"
   #include "platform/windows/ipc/misc_utils.h"
+  #include "platform/windows/launch_reveal.h"
   #include "platform/windows/lossless_scaling_paths.h"
   #include "platform/windows/misc.h"
   #include "platform/windows/playnite_integration.h"
@@ -1075,6 +1077,7 @@ namespace proc {
 #ifdef _WIN32
     _lossless_stop_requested.store(other._lossless_stop_requested.load(std::memory_order_acquire), std::memory_order_release);
     _deferred_launch = other._deferred_launch.load(std::memory_order_acquire);
+    _launch_splash = std::exchange(other._launch_splash, 0);
     _dualsense_ready_deadline = other._dualsense_ready_deadline;
     other._lossless_profile_applied = false;
 #endif
@@ -1111,6 +1114,7 @@ namespace proc {
       _dualsense_usbip_session = std::move(other._dualsense_usbip_session);
       _dualsense_ready_deadline = other._dualsense_ready_deadline;
       _deferred_launch = other._deferred_launch.load(std::memory_order_acquire);
+      _launch_splash = std::exchange(other._launch_splash, 0);
       _lossless_thread = std::move(other._lossless_thread);
       _lossless_stop_requested.store(other._lossless_stop_requested.load(std::memory_order_acquire), std::memory_order_release);
       _lossless_profile_applied = other._lossless_profile_applied;
@@ -1404,6 +1408,7 @@ namespace proc {
     _env["VIBEPOLLO_DUALSENSE_HAPTICS_MAPPING"] = "";
     _env["VIBEPOLLO_DUALSENSE_HAPTICS_DLL"] = "";
     _deferred_launch = false;
+    _launch_splash = 0;
     _lossless_should_start_support = false;
     _lossless_metadata = {};
 #endif
@@ -2426,6 +2431,33 @@ namespace proc {
     return launch_app_commands(true, config_read_gate_held);
   }
 
+#ifdef _WIN32
+  void proc_t::show_launch_splash() {
+    _launch_splash = 0;
+    const bool launches_something = !_app.playnite_id.empty() || !_app.cmd.empty() || !_app.detached.empty();
+    if (!launches_something || platf::dxgi::is_secure_desktop_active()) {
+      return;
+    }
+    std::string artwork;
+    if (!launch_splash::art::is_placeholder(_app.image_path)) {
+      artwork = validate_app_image_path(_app.image_path);
+      if (artwork == DEFAULT_APP_IMAGE_PATH) {
+        artwork.clear();
+      }
+    }
+    auto source = launch_splash::choose_source(
+      {_app.launch_splash, _app.launch_splash_image, _app.launch_splash_color},
+      {config::launch_splash.enabled, config::launch_splash.image, config::launch_splash.image_always, config::launch_splash.color},
+      artwork
+    );
+    if (!source) {
+      return;
+    }
+    const std::filesystem::path locales {SUNSHINE_ASSETS_DIR "/web/v2/assets/locale"};
+    _launch_splash = launch_splash::show({_app.name, std::move(*source), launch_splash::load_texts(locales, config::sunshine.locale)});
+  }
+#endif
+
   int proc_t::launch_app_commands(bool stream_lifecycle_lock_held, bool config_read_gate_held) {
     std::error_code ec;
     _app_prep_begin = std::begin(_app.prep_cmds);
@@ -2442,6 +2474,11 @@ namespace proc {
     // of whether the launched process remains trackable.
     platf::cache_screen_saver_state();
 
+    // A launch that waited for its controller already has a splash.
+    if (_launch_splash == 0) {
+      show_launch_splash();
+    }
+
     if (_app.dualsense_haptics) {
       if (!_dualsense_usbip_session) {
         _dualsense_usbip_session = platf::dualsense_usbip_gamepad::start_session();
@@ -2456,11 +2493,13 @@ namespace proc {
       if (!platf::dualsense_usbip_gamepad::has_ready_controller()) {
         _dualsense_ready_deadline = std::chrono::steady_clock::now() + 30s;
         _deferred_launch = true;
+        launch_splash::set_message(_launch_splash, launch_splash::message_e::waiting_for_controller);
         BOOST_LOG(info) << "Waiting for the streamed DualSense controller and its Windows haptic audio endpoint before launching '" << _app.name << "'.";
         fg.disable();
         return 0;
       }
     }
+    launch_splash::set_message(_launch_splash, launch_splash::message_e::starting);
     std::unordered_set<DWORD> lossless_baseline_pids;
     bool lossless_monitor_started = false;
     std::string lossless_install_dir_hint;
@@ -2546,6 +2585,9 @@ namespace proc {
 
     // Playnite-backed apps: invoke via Playnite and treat as placebo (lifetime managed via Playnite status)
 #ifdef _WIN32
+    if (_launch_splash != 0) {
+      platf::launch_reveal::begin({_launch_splash, _app.name, _app.playnite_id, _app.steam_install_dir, _app.launch_splash_any_window});
+    }
     if (!_app.playnite_id.empty() && _app.cmd.empty()) {
       // Auto-update Playnite plugin if an update is available
       try {
@@ -3224,6 +3266,10 @@ namespace proc {
 
     // Stop launch-time focus work before tearing down the application.
     _app_focus.reset();
+#ifdef _WIN32
+    platf::launch_reveal::end();
+    launch_splash::remove();
+#endif
 
     // Mark termination before process teardown so a concurrent final audio
     // owner restores directly instead of retaining state for the ended app.
@@ -3251,6 +3297,7 @@ namespace proc {
     _env["VIBEPOLLO_DUALSENSE_HAPTICS_MAPPING"] = "";
     _env["VIBEPOLLO_DUALSENSE_HAPTICS_DLL"] = "";
     _deferred_launch = false;
+    _launch_splash = 0;
     _lossless_should_start_support = false;
     stop_lossless_scaling_support();
 #endif
@@ -4692,6 +4739,14 @@ namespace proc {
             ctx.config_overrides = std::move(normalized_overrides);
           }
 
+        ctx.launch_splash = app_node.contains("launch-splash") && app_node["launch-splash"].is_string() ? app_node["launch-splash"].get<std::string>() : "auto";
+        if (app_node.contains("launch-splash-image") && app_node["launch-splash-image"].is_string()) {
+          ctx.launch_splash_image = parse_env_val(this_env, app_node["launch-splash-image"].get<std::string>());
+        }
+        if (app_node.contains("launch-splash-color") && app_node["launch-splash-color"].is_string()) {
+          ctx.launch_splash_color = app_node["launch-splash-color"].get<std::string>();
+        }
+        ctx.launch_splash_any_window = util::get_non_string_json_value<bool>(app_node, "launch-splash-any-window", false);
         ctx.dualsense_haptics = util::get_non_string_json_value<bool>(app_node, "dualsense-haptics", false);
         ctx.frame_gen_limiter_fix = util::get_non_string_json_value<bool>(app_node, "frame-gen-limiter-fix", util::get_non_string_json_value<bool>(app_node, "dlss-framegen-limiter-fix", false));
         ctx.elevated = util::get_non_string_json_value<bool>(app_node, "elevated", false);

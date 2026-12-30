@@ -47,6 +47,10 @@ namespace launch_splash {
       return {false, true};
     }
 
+    [[nodiscard]] bool swallowed(const std::uint64_t id) const {
+      return swallowed_.contains(id);
+    }
+
     /**
      * @brief Something without a release, such as scrolling or text.
      */

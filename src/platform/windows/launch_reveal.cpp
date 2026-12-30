@@ -1,0 +1,632 @@
+/**
+ * @file src/platform/windows/launch_reveal.cpp
+ * @brief Watches a launch behind its splash and decides when to reveal the application.
+ */
+#include "launch_reveal.h"
+
+#include "foreground_app.h"
+#include "half_float.h"
+#include "ipc/misc_utils.h"
+#include "playnite_integration.h"
+#include "src/launch_splash.h"
+#include "src/logging.h"
+#include "src/process.h"
+#include "tools/playnite_launcher/focus_utils.h"
+#include "utf_utils.h"
+
+#include <algorithm>
+#include <appmodel.h>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <condition_variable>
+#include <cstring>
+#include <dwmapi.h>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <thread>
+#include <vector>
+
+namespace platf::launch_reveal {
+  using namespace std::chrono_literals;
+
+  namespace {
+    constexpr auto poll_interval = 100ms;
+    constexpr auto frame_interval = 200ms;
+    // Windows are polled, so a frame this fresh may already show the new window.
+    constexpr auto baseline_margin = 300ms;
+    constexpr auto frame_history = 3s;
+    // Without an earlier picture, a new window gets this long to draw over the desktop.
+    constexpr auto unknown_baseline_delay = 1s;
+    // Pictures are read back at one to two times this width.
+    constexpr UINT minimum_picture_width = 128;
+    constexpr int detection_width = 64;
+    // PACKAGE_FULL_NAME_MAX_LENGTH plus the terminator; MinGW does not define it.
+    constexpr std::size_t package_name_length = 128;
+
+    struct frame_t {
+      policy::clock::time_point time;
+      policy::picture_t cells;
+      RECT display {};
+    };
+
+    std::atomic_bool g_watching {false};
+    std::mutex g_frame_mutex;
+    std::shared_ptr<const frame_t> g_frame;
+
+    void submit_frame(std::shared_ptr<const frame_t> frame) {
+      std::lock_guard lock(g_frame_mutex);
+      g_frame = std::move(frame);
+    }
+
+    // Preview-quality conversion only: 200-nit SDR white (2.5 in scRGB) maps to white.
+    std::uint8_t scrgb_to_byte(const std::uint16_t half) {
+      const float value = std::clamp(dxgi::half_to_float(half) / 2.5f, 0.0f, 1.0f);
+      return static_cast<std::uint8_t>(std::lround(std::pow(value, 1.0f / 2.2f) * 255.0f));
+    }
+
+    bool read_pixel(const std::uint8_t *row, const UINT x, const DXGI_FORMAT format, std::uint8_t *rgb) {
+      switch (format) {
+        case DXGI_FORMAT_B8G8R8A8_UNORM:
+        case DXGI_FORMAT_B8G8R8X8_UNORM:
+          rgb[0] = row[x * 4 + 2];
+          rgb[1] = row[x * 4 + 1];
+          rgb[2] = row[x * 4];
+          return true;
+        case DXGI_FORMAT_R8G8B8A8_UNORM:
+          std::copy_n(row + x * 4, 3, rgb);
+          return true;
+        case DXGI_FORMAT_R10G10B10A2_UNORM:
+          {
+            std::uint32_t packed;
+            std::memcpy(&packed, row + x * 4, sizeof(packed));
+            rgb[0] = static_cast<std::uint8_t>((packed & 0x3FF) >> 2);
+            rgb[1] = static_cast<std::uint8_t>(((packed >> 10) & 0x3FF) >> 2);
+            rgb[2] = static_cast<std::uint8_t>(((packed >> 20) & 0x3FF) >> 2);
+            return true;
+          }
+        case DXGI_FORMAT_R16G16B16A16_FLOAT:
+          {
+            std::array<std::uint16_t, 3> halves;
+            std::memcpy(halves.data(), row + x * 8, sizeof(halves));
+            std::transform(halves.begin(), halves.end(), rgb, scrgb_to_byte);
+            return true;
+          }
+        default:
+          return false;
+      }
+    }
+
+    std::string percent(const std::optional<double> value) {
+      return value ? std::format("{:.0f}%", *value * 100) : "unknown";
+    }
+
+    // Follows the links between WindowsApps and the folder a Store game is really in.
+    std::string resolved_directory(const std::string &path) {
+      winrt::file_handle handle {CreateFileW(utf_utils::from_utf8(path).c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr)};
+      std::array<wchar_t, 1024> buffer {};
+      if (!handle || GetFinalPathNameByHandleW(handle.get(), buffer.data(), static_cast<DWORD>(buffer.size()), FILE_NAME_NORMALIZED) - 1 >= buffer.size() - 1) {
+        return {};
+      }
+      const auto result = utf_utils::to_utf8(buffer.data());
+      return result.starts_with("\\\\?\\") ? result.substr(4) : result;
+    }
+
+    std::string read_package_name(const std::filesystem::path &install_dir) {
+      for (const auto *name : {L"AppxManifest.xml", L"MicrosoftGame.config"}) {
+        std::ifstream file(install_dir / name, std::ios::binary);
+        std::string text(64 * 1024, '\0');
+        file.read(text.data(), static_cast<std::streamsize>(text.size()));
+        text.resize(static_cast<std::size_t>(std::max<std::streamsize>(file.gcount(), 0)));
+        if (auto identity = policy::manifest_identity_name(text); !identity.empty()) {
+          return identity;
+        }
+      }
+      return {};
+    }
+
+    struct process_t {
+      std::string exe;
+      std::string package;
+      std::string matched_by;  // Empty when the process does not belong to the game.
+    };
+
+    struct window_t {
+      HWND handle {};
+      DWORD pid {0};
+      policy::area_t area;  // Clipped to the display.
+      std::string window_class;
+      bool passive {false};
+      process_t process;
+    };
+
+    std::string file_name(const std::string &path) {
+      const auto slash = path.find_last_of("\\/");
+      return slash == std::string::npos ? path : path.substr(slash + 1);
+    }
+
+    std::string window_class(HWND window) {
+      std::array<wchar_t, 256> name {};
+      const int length = GetClassNameW(window, name.data(), static_cast<int>(name.size()));
+      return utf_utils::to_utf8(std::wstring(name.data(), static_cast<std::size_t>(std::max(length, 0))));
+    }
+
+    // Store apps can live inside a frame window owned by ApplicationFrameHost.exe.
+    DWORD content_process(HWND window, const std::string &name) {
+      DWORD host = 0;
+      GetWindowThreadProcessId(window, &host);
+      if (name != "ApplicationFrameWindow") {
+        return host;
+      }
+      std::pair<DWORD, DWORD> search {host, host};
+      EnumChildWindows(window, [](HWND child, LPARAM param) -> BOOL {
+        auto &[own, found] = *reinterpret_cast<std::pair<DWORD, DWORD> *>(param);
+        DWORD pid = 0;
+        GetWindowThreadProcessId(child, &pid);
+        if (pid != 0 && pid != own) {
+          found = pid;
+          return FALSE;
+        }
+        return TRUE;
+      },
+                       reinterpret_cast<LPARAM>(&search));
+      return search.second;
+    }
+
+    class watcher_t {
+    public:
+      explicit watcher_t(target_t target):
+          target_(std::move(target)),
+          start_(policy::clock::now()),
+          reveal_(start_, target_.any_window ? policy::minimum_window_coverage : policy::fullscreen_coverage),
+          thread_([this](const std::stop_token stop) {
+            try {
+              run(stop);
+            } catch (const std::exception &e) {
+              BOOST_LOG(warning) << "Launch reveal: stopped watching: " << e.what();
+              ::launch_splash::reveal(target_.launch, "watching failed");
+            }
+            g_watching = false;
+          }) {}
+
+    private:
+      void run(const std::stop_token stop) {
+        refresh_game();
+        for (const auto &window : enumerate({})) {
+          known_windows_.insert(window.handle);
+        }
+        std::mutex mutex;
+        std::condition_variable_any wake;
+        std::unique_lock lock(mutex);
+        while (!stop.stop_requested() && !poll()) {
+          wake.wait_for(lock, stop, poll_interval, [] {
+            return false;
+          });
+        }
+      }
+
+      /**
+       * @return Whether the splash is gone, so that there is nothing left to watch.
+       */
+      bool poll() {
+        now_ = policy::clock::now();
+        if (!::launch_splash::showing(target_.launch)) {
+          return true;
+        }
+        if (platf::dxgi::is_secure_desktop_active()) {
+          return finish("Windows is showing a secure screen");
+        }
+        take_frame();
+        refresh_game();
+
+        const auto frame = frames_.empty() ? nullptr : frames_.newest();
+        const auto windows = enumerate(frame ? std::optional(frame->display) : std::nullopt);
+        for (const auto &window : windows) {
+          if (known_windows_.insert(window.handle).second && !window.passive && window.process.matched_by.empty()) {
+            last_new_window_ = now_;
+          }
+        }
+
+        const auto observation = observe(windows, frame);
+        track_freeze();
+        update_message(windows, observation.window_present);
+        const auto previous = reveal_.state();
+        const auto result = reveal_.update(observation);
+        if (reveal_.state() != previous) {
+          log(std::format("{} (window {} of display, changed {}, detail {}, covered {})", policy::state_name(reveal_.state()), percent(observation.coverage), percent(observation.changed), percent(observation.detail), percent(observation.covered)));
+        }
+        switch (result) {
+          case policy::reveal_t::result_e::reveal:
+            return finish("the application has drawn its first picture");
+          case policy::reveal_t::result_e::timeout:
+            return finish(std::format("timeout, {}", policy::state_name(reveal_.state())));
+          default:
+            return false;
+        }
+      }
+
+      bool finish(const std::string &reason) {
+        log("revealing");
+        ::launch_splash::reveal(target_.launch, reason);
+        return true;
+      }
+
+      void track_freeze() {
+        if (game_window_) {
+          freeze_window_ = game_window_;
+        }
+        // Keep asking about the last game window: Windows can swap a frozen one for a stand-in.
+        const bool frozen = freeze_window_ && IsWindow(freeze_window_) && IsHungAppWindow(freeze_window_);
+        if (frozen && !frozen_since_) {
+          frozen_since_ = now_;
+          log("the game window stopped responding");
+        } else if (!frozen && frozen_since_) {
+          log(std::format("the game window {} after {:.1f}s", IsWindow(freeze_window_) ? "responds again" : "closed", std::chrono::duration<double>(now_ - *frozen_since_).count()));
+          frozen_since_.reset();
+        }
+      }
+
+      void update_message(const std::vector<window_t> &windows, const bool game_window) {
+        std::string_view store;
+        const auto foreground = GetForegroundWindow();
+        for (const auto &window : windows) {
+          if (window.handle == foreground && window.process.matched_by.empty()) {
+            store = policy::store_name(file_name(window.process.exe), window.process.package);
+          }
+        }
+        if (store.empty()) {
+          store_since_.reset();
+        } else if (!store_since_ || store != store_) {
+          store_ = store;
+          store_since_ = now_;
+        }
+        policy::activity_t activity;
+        activity.now = now_;
+        activity.game_window = game_window || frozen_since_;
+        activity.frozen_since = frozen_since_;
+        if (store_since_) {
+          activity.store_idle_since = std::max(*store_since_, last_new_window_);
+        }
+        if (message_.update(activity)) {
+          ::launch_splash::set_message(target_.launch, message_.shown(), store_);
+        }
+      }
+
+      policy::observation_t observe(const std::vector<window_t> &windows, const std::shared_ptr<const frame_t> &frame) {
+        policy::observation_t result;
+        result.now = now_;
+        // EnumWindows order is top to bottom, so everything before the game is above it.
+        auto game = windows.end();
+        for (auto it = windows.begin(); it != windows.end(); ++it) {
+          if (!it->process.matched_by.empty() && it->area.size() > 0 && (game == windows.end() || it->area.size() > game->area.size())) {
+            game = it;
+          }
+        }
+        if (game == windows.end()) {
+          game_window_ = {};
+          return result;
+        }
+
+        if (!game_first_seen_) {
+          game_first_seen_ = now_;
+          baseline_ = frames_.at(now_ - baseline_margin).value_or(nullptr);
+        }
+        if (game->handle != game_window_) {
+          game_window_ = game->handle;
+          game_window_since_ = now_;
+          log(std::format("application window: {} [class {}], matched by {}", file_name(game->process.exe), game->window_class, game->process.matched_by));
+        }
+
+        result.window_present = true;
+        result.coverage = game->area.size();
+        for (auto above = windows.begin(); above != game; ++above) {
+          if (!above->passive && above->process.matched_by.empty()) {
+            result.covered = std::max(result.covered, policy::intersect(above->area, game->area).size() / game->area.size());
+          }
+        }
+        // Allow for the polling delay: the window can be older than its first sighting.
+        if (frame && frame->time >= game_window_since_ - poll_interval && (baseline_ || now_ - *game_first_seen_ >= unknown_baseline_delay)) {
+          result.detail = policy::detail_share(frame->cells, game->area);
+          if (baseline_) {
+            result.changed = policy::changed_share(baseline_->cells, frame->cells, game->area);
+          }
+        }
+        result.baseline_missing = !baseline_ || (frame && (baseline_->cells.width != frame->cells.width || baseline_->cells.height != frame->cells.height));
+        return result;
+      }
+
+      void take_frame() {
+        std::shared_ptr<const frame_t> frame;
+        {
+          std::lock_guard lock(g_frame_mutex);
+          frame = g_frame;
+        }
+        if (!frame || frame->time < start_ || (!frames_.empty() && frames_.newest() == frame)) {
+          return;
+        }
+        frames_.push(frame->time, frame);
+      }
+
+      void refresh_game() {
+        std::string install_dir = target_.install_dir;
+        std::string exe;
+        if (!target_.playnite_id.empty()) {
+          for (const auto &game : platf::playnite::get_active_game_statuses()) {
+            if (game.active && _stricmp(game.id.c_str(), target_.playnite_id.c_str()) == 0) {
+              install_dir = game.install_dir;
+              exe = game.exe;
+            }
+          }
+          if (install_dir.empty()) {
+            platf::playnite::get_cached_install_dir(target_.playnite_id, install_dir);
+          }
+        }
+        if (install_dir == install_dir_ && exe == exe_) {
+          return;
+        }
+        install_dir_ = install_dir;
+        exe_ = exe;
+        processes_.clear();
+        const std::filesystem::path path(utf_utils::from_utf8(install_dir));
+        // A bare drive would match every program on it.
+        usable_dir_ = path.has_relative_path() ? install_dir : std::string {};
+        resolved_dir_ = usable_dir_.empty() ? std::string {} : resolved_directory(install_dir);
+        package_name_ = usable_dir_.empty() ? std::string {} : read_package_name(path);
+      }
+
+      process_t identify(const DWORD pid) {
+        process_t result;
+        std::wstring path;
+        playnite_launcher::focus::get_process_image_path(pid, path);
+        result.exe = utf_utils::to_utf8(path);
+        if (winrt::handle process {OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)}) {
+          std::array<wchar_t, package_name_length> name {};
+          auto length = static_cast<UINT32>(name.size());
+          if (GetPackageFullName(process.get(), &length, name.data()) == ERROR_SUCCESS) {
+            result.package = utf_utils::to_utf8(name.data());
+          }
+        }
+
+        // Names only: an "exe" can also be a launcher link such as steam:// or shell:.
+        const auto expected = file_name(exe_);
+        if (foreground_app::path_is_under_directory(result.exe, usable_dir_)) {
+          result.matched_by = "install folder";
+        } else if (!resolved_dir_.empty() && foreground_app::path_is_under_directory(resolved_directory(result.exe), resolved_dir_)) {
+          result.matched_by = "resolved install folder";
+        } else if (policy::package_has_name(result.package, package_name_)) {
+          result.matched_by = "Store package";
+        } else if (expected.size() > 4 && _stricmp(expected.c_str() + expected.size() - 4, ".exe") == 0 && foreground_app::path_equal_or_basename_match(expected, result.exe)) {
+          result.matched_by = "program name";
+        } else if (target_.playnite_id.empty() && target_.install_dir.empty() && proc::proc.running_app_contains_pid(pid)) {
+          result.matched_by = "launched process";
+        }
+        return result;
+      }
+
+      std::vector<window_t> enumerate(const std::optional<RECT> &display) {
+        struct context_t {
+          watcher_t *self;
+          const std::optional<RECT> &display;
+          std::vector<window_t> windows;
+        } context {this, display, {}};
+
+        EnumWindows([](HWND handle, LPARAM param) -> BOOL {
+          auto &context = *reinterpret_cast<context_t *>(param);
+          DWORD cloaked = 0;
+          RECT rect {};
+          if (!IsWindowVisible(handle) || IsIconic(handle) || handle == GetShellWindow() ||
+              (SUCCEEDED(DwmGetWindowAttribute(handle, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0) ||
+              (FAILED(DwmGetWindowAttribute(handle, DWMWA_EXTENDED_FRAME_BOUNDS, &rect, sizeof(rect))) && !GetWindowRect(handle, &rect))) {
+            return TRUE;
+          }
+          RECT display {};
+          if (context.display) {
+            display = *context.display;
+          } else {
+            // No picture yet, so the streamed display is unknown.
+            MONITORINFO monitor {};
+            monitor.cbSize = sizeof(monitor);
+            if (!GetMonitorInfoW(MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST), &monitor)) {
+              return TRUE;
+            }
+            display = monitor.rcMonitor;
+          }
+          const double width = display.right - display.left;
+          const double height = display.bottom - display.top;
+          if (width <= 0 || height <= 0) {
+            return TRUE;
+          }
+          window_t window;
+          window.handle = handle;
+          window.area = policy::intersect({(rect.left - display.left) / width, (rect.top - display.top) / height, (rect.right - display.left) / width, (rect.bottom - display.top) / height}, {});
+          if (window.area.size() <= 0) {
+            return TRUE;
+          }
+          window.window_class = window_class(handle);
+          window.pid = content_process(handle, window.window_class);
+          const auto style = GetWindowLongPtrW(handle, GWL_EXSTYLE);
+          // "Ghost" is the stand-in that Windows shows over a frozen window.
+          window.passive = (style & (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)) != 0 || window.window_class == "Progman" || window.window_class == "WorkerW" || window.window_class == "Ghost";
+          window.process = context.self->process(window.pid);
+          context.windows.push_back(std::move(window));
+          return TRUE;
+        },
+                    reinterpret_cast<LPARAM>(&context));
+        return std::move(context.windows);
+      }
+
+      // Process details are cached briefly: a process id can be reused, and a launched
+      // process can join the tracked group after its window exists.
+      const process_t &process(const DWORD pid) {
+        auto &[time, value] = processes_[pid];
+        if (time == policy::clock::time_point {} || policy::clock::now() - time > 2s) {
+          value = identify(pid);
+          time = policy::clock::now();
+        }
+        return value;
+      }
+
+      void log(const std::string &text) const {
+        BOOST_LOG(info) << "Launch reveal: +" << std::format("{:.1f}s ", std::chrono::duration<double>(now_ - start_).count()) << text;
+      }
+
+      target_t target_;
+      policy::clock::time_point start_;
+      policy::clock::time_point now_ {start_};
+      policy::reveal_t reveal_;
+      HWND freeze_window_ {};
+      std::optional<policy::clock::time_point> frozen_since_;
+      policy::message_t message_ {start_};
+      std::string store_;
+      std::optional<policy::clock::time_point> store_since_;
+      policy::clock::time_point last_new_window_ {start_};
+      std::string install_dir_;
+      std::string exe_;
+      std::string usable_dir_;
+      std::string resolved_dir_;
+      std::string package_name_;
+      std::map<DWORD, std::pair<policy::clock::time_point, process_t>> processes_;
+      std::set<HWND> known_windows_;
+
+      HWND game_window_ {};
+      policy::clock::time_point game_window_since_ {};
+      std::optional<policy::clock::time_point> game_first_seen_;
+      policy::history_t<std::shared_ptr<const frame_t>> frames_ {frame_history};
+      std::shared_ptr<const frame_t> baseline_;
+
+      // Last member: it uses all of the above.
+      std::jthread thread_;
+    };
+
+    std::mutex g_watcher_mutex;
+    std::unique_ptr<watcher_t> g_watcher;
+  }  // namespace
+
+  void begin(target_t target) {
+    std::lock_guard lock(g_watcher_mutex);
+    g_watcher.reset();
+    {
+      std::lock_guard frame_lock(g_frame_mutex);
+      g_frame.reset();
+    }
+    const auto launch = target.launch;
+    g_watching = true;
+    try {
+      g_watcher = std::make_unique<watcher_t>(std::move(target));
+    } catch (const std::exception &e) {
+      g_watching = false;
+      BOOST_LOG(warning) << "Launch reveal: could not start watching: " << e.what();
+      ::launch_splash::reveal(launch, "watching failed");
+    }
+  }
+
+  void end() {
+    std::lock_guard lock(g_watcher_mutex);
+    g_watcher.reset();
+  }
+
+  bool frame_tap_t::prepare(ID3D11Device *device, const D3D11_TEXTURE2D_DESC &frame) {
+    if (mips_ && source_width_ == frame.Width && source_height_ == frame.Height && format_ == frame.Format) {
+      return true;
+    }
+    mips_ = nullptr;
+    mips_view_ = nullptr;
+    readback_ = nullptr;
+    source_width_ = frame.Width;
+    source_height_ = frame.Height;
+    format_ = frame.Format;
+    level_ = 0;
+    while ((frame.Width >> (level_ + 1)) >= minimum_picture_width && (frame.Height >> (level_ + 1)) > 0) {
+      ++level_;
+    }
+
+    D3D11_TEXTURE2D_DESC desc {};
+    desc.Width = frame.Width;
+    desc.Height = frame.Height;
+    desc.MipLevels = level_ + 1;
+    desc.ArraySize = 1;
+    desc.Format = frame.Format;
+    desc.SampleDesc.Count = 1;
+    desc.Usage = D3D11_USAGE_DEFAULT;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    desc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+    if (FAILED(device->CreateTexture2D(&desc, nullptr, mips_.put())) ||
+        FAILED(device->CreateShaderResourceView(mips_.get(), nullptr, mips_view_.put()))) {
+      return false;
+    }
+    desc.Width = std::max(frame.Width >> level_, 1u);
+    desc.Height = std::max(frame.Height >> level_, 1u);
+    desc.MipLevels = 1;
+    desc.Usage = D3D11_USAGE_STAGING;
+    desc.BindFlags = 0;
+    desc.MiscFlags = 0;
+    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    return SUCCEEDED(device->CreateTexture2D(&desc, nullptr, readback_.put()));
+  }
+
+  void frame_tap_t::copy(ID3D11Device *device, ID3D11DeviceContext *context, ID3D11Texture2D *frame) {
+    copied_ = false;
+    if (failed_ || !g_watching.load(std::memory_order_relaxed) || !device || !context || !frame) {
+      return;
+    }
+    const auto now = policy::clock::now();
+    if (now - last_copy_ < frame_interval) {
+      return;
+    }
+    last_copy_ = now;
+    D3D11_TEXTURE2D_DESC desc {};
+    frame->GetDesc(&desc);
+    if (!prepare(device, desc)) {
+      failed_ = true;
+      BOOST_LOG(warning) << "Launch reveal: cannot copy captured pictures in format " << desc.Format;
+      return;
+    }
+    context->CopySubresourceRegion(mips_.get(), 0, 0, 0, 0, frame, 0, nullptr);
+    copied_ = true;
+  }
+
+  void frame_tap_t::publish(ID3D11DeviceContext *context, const RECT &display_rect) {
+    if (!std::exchange(copied_, false)) {
+      return;
+    }
+    if (level_ > 0) {
+      context->GenerateMips(mips_view_.get());
+    }
+    context->CopySubresourceRegion(readback_.get(), 0, 0, 0, 0, mips_.get(), level_, nullptr);
+    D3D11_MAPPED_SUBRESOURCE mapped {};
+    if (FAILED(context->Map(readback_.get(), 0, D3D11_MAP_READ, 0, &mapped))) {
+      failed_ = true;
+      BOOST_LOG(warning) << "Launch reveal: cannot read captured pictures";
+      return;
+    }
+    auto frame = std::make_shared<frame_t>();
+    frame->time = last_copy_;
+    frame->display = display_rect;
+    policy::picture_t picture;
+    picture.width = static_cast<int>(std::max(source_width_ >> level_, 1u));
+    picture.height = static_cast<int>(std::max(source_height_ >> level_, 1u));
+    picture.rgb.resize(static_cast<std::size_t>(picture.width) * picture.height * 3);
+    bool supported = true;
+    auto *rgb = picture.rgb.data();
+    for (int y = 0; supported && y < picture.height; ++y) {
+      const auto *row = static_cast<const std::uint8_t *>(mapped.pData) + static_cast<std::size_t>(y) * mapped.RowPitch;
+      for (int x = 0; supported && x < picture.width; ++x, rgb += 3) {
+        supported = read_pixel(row, static_cast<UINT>(x), format_, rgb);
+      }
+    }
+    context->Unmap(readback_.get(), 0);
+    if (!supported) {
+      failed_ = true;
+      BOOST_LOG(warning) << "Launch reveal: unsupported captured picture format " << format_;
+      return;
+    }
+    frame->cells = policy::shrink(picture, detection_width);
+    submit_frame(std::move(frame));
+  }
+}  // namespace platf::launch_reveal

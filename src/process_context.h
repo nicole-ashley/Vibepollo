@@ -90,6 +90,12 @@ namespace proc {
     bool frame_gen_limiter_fix;
     bool elevated;
     bool dualsense_haptics {false};
+    // Launch splash: "auto", "image", "plain" or "off".
+    std::string launch_splash {"auto"};
+    std::string launch_splash_image;
+    std::string launch_splash_color;
+    // Show the application as soon as it opens any window, instead of waiting for full screen.
+    bool launch_splash_any_window {false};
     bool virtual_screen {false};
     // Explicit configured Monitor profile; its UUID is independent of its title.
     bool remote_monitor_profile {false};

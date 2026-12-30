@@ -1767,6 +1767,7 @@ namespace confighttp {
         "gen2-framegen-fix",
         "dlss-framegen-capture-fix",  // backward compatibility
         "dualsense-haptics",
+        "launch-splash-any-window",
         "lossless-scaling-enabled",
         "lossless-scaling-framegen",
         "lossless-scaling-legacy-auto-detect"
