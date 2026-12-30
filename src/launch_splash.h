@@ -39,6 +39,7 @@ namespace launch_splash {
     waiting_for_controller,
     starting,
     waiting_for_store,
+    starting_anti_cheat,
     loading,
     needs_attention,
     taking_longer,

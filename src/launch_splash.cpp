@@ -38,6 +38,8 @@ namespace launch_splash {
           return waiting_for_controller;
         case message_e::waiting_for_store:
           return waiting_for_store;
+        case message_e::starting_anti_cheat:
+          return starting;
         case message_e::loading:
           return loading;
         case message_e::needs_attention:
@@ -51,7 +53,8 @@ namespace launch_splash {
       }
       return starting;
     }();
-    return replaced(replaced(text, "{store}", store), "{game}", game);
+    // "Starting {game}…" also names an anti-cheat program.
+    return replaced(replaced(text, "{store}", store), "{game}", message == message_e::starting_anti_cheat ? store : game);
   }
 
   splash_t::splash_t(const std::uint64_t launch, scene_t scene, const clock::time_point now):

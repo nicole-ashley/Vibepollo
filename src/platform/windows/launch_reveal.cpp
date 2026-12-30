@@ -245,6 +245,7 @@ namespace platf::launch_reveal {
         auto observation = observe(windows, frame);
         track_freeze();
         observation.frozen = frozen_since_.has_value();
+        find_anti_cheat(observation);
         update_message(windows, observation.window_present);
         const auto previous = reveal_.state();
         const auto result = reveal_.update(observation);
@@ -282,6 +283,25 @@ namespace platf::launch_reveal {
         }
       }
 
+      void find_anti_cheat(const policy::observation_t &observation) {
+        if (!observation.window_present || observation.coverage >= policy::maximum_anti_cheat_coverage) {
+          anti_cheat_ = {};
+          return;
+        }
+        if (now_ - anti_cheat_checked_ < 1s) {
+          return;
+        }
+        anti_cheat_checked_ = now_;
+        const auto found = std::ranges::find_if(policy::anti_cheats, [](const auto &entry) {
+          return platf::dxgi::is_process_running(entry.program);
+        });
+        const auto name = found == policy::anti_cheats.end() ? std::string_view {} : found->name;
+        if (name != anti_cheat_ && !name.empty()) {
+          log(std::format("{} is running ({})", name, utf_utils::to_utf8(found->program)));
+        }
+        anti_cheat_ = name;
+      }
+
       void update_message(const std::vector<window_t> &windows, const bool game_window) {
         std::string_view store;
         const auto foreground = GetForegroundWindow();
@@ -313,11 +333,16 @@ namespace platf::launch_reveal {
         }
         activity.frozen_since = frozen_since_;
         activity.dialog_since = dialog_since_;
+        activity.anti_cheat = !anti_cheat_.empty();
         if (store_since_) {
           activity.store_idle_since = std::max(*store_since_, last_new_window_);
         }
         if (message_.update(activity)) {
-          ::launch_splash::set_message(target_.launch, message_.shown(), dialog_since_ ? target_.name : store_);
+          std::string_view subject = dialog_since_ ? target_.name : store_;
+          if (message_.shown() == policy::message_e::starting_anti_cheat) {
+            subject = anti_cheat_;
+          }
+          ::launch_splash::set_message(target_.launch, message_.shown(), subject);
         }
       }
 
@@ -517,6 +542,8 @@ namespace platf::launch_reveal {
       std::optional<policy::clock::time_point> store_since_;
       std::optional<policy::clock::time_point> dialog_since_;
       policy::clock::time_point last_new_window_ {start_};
+      std::string_view anti_cheat_;
+      policy::clock::time_point anti_cheat_checked_ {};
       std::string install_dir_;
       std::string exe_;
       std::string usable_dir_;

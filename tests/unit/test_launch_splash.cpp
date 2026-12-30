@@ -99,6 +99,7 @@ namespace {
 
   TEST(LaunchSplash, NamesAreNotTreatedAsPlaceholders) {
     EXPECT_EQ(texts_t {}.format(message_e::starting, "{game} {store}", "Xbox"), "Starting {game} {store}…");
+    EXPECT_EQ(texts_t {}.format(message_e::starting_anti_cheat, "Game", "BattlEye"), "Starting BattlEye…");
   }
 
   TEST(LaunchSplash, SwallowsAWholePressEvenWhenTheSplashEndsInBetween) {

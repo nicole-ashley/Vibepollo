@@ -264,6 +264,8 @@ namespace platf::launch_reveal::policy {
       next = message_e::needs_attention;
     } else if (!activity.game_window && activity.store_idle_since && activity.now - *activity.store_idle_since >= attention_delay) {
       next = message_e::needs_attention;
+    } else if (activity.anti_cheat && activity.now - activity.game_window_since.value_or(start_) < slow_anti_cheat_delay) {
+      next = message_e::starting_anti_cheat;
     } else if (activity.now - activity.game_window_since.value_or(start_) >= taking_longer_delay) {
       // Each new game window is progress, so it gets its own time before it counts as slow.
       next = message_e::taking_longer;

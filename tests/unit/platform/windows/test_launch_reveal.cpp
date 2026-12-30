@@ -327,6 +327,35 @@ namespace {
     EXPECT_EQ(message.shown(), message_e::taking_longer);
   }
 
+  TEST(LaunchReveal, NamesTheAntiCheatUntilTheGameOpens) {
+    const auto start = clock::now();
+    message_t message {start};
+    activity_t activity {.game_window = true, .game_window_since = start + 10s, .anti_cheat = true};
+    const auto at = [&](const clock::duration time) {
+      activity.now = start + time;
+      message.update(activity);
+      return message.shown();
+    };
+    at(10s);
+    EXPECT_EQ(at(12s), message_e::starting_anti_cheat);
+    at(62s);
+    EXPECT_EQ(at(64s), message_e::starting_anti_cheat);
+    activity.anti_cheat = false;
+    activity.game_window_since = start + 65s;
+    at(65s);
+    EXPECT_EQ(at(67s), message_e::loading);
+  }
+
+  TEST(LaunchReveal, AStuckAntiCheatIsReportedAsSlow) {
+    const auto start = clock::now();
+    message_t message {start};
+    activity_t activity {.now = start + 70s, .game_window = true, .game_window_since = start + 10s, .anti_cheat = true};
+    message.update(activity);
+    activity.now += 2s;
+    message.update(activity);
+    EXPECT_EQ(message.shown(), message_e::taking_longer);
+  }
+
   TEST(LaunchReveal, KnowsStoresByProgramOrPackage) {
     EXPECT_EQ(store_name("Steam.exe", ""), "Steam");
     EXPECT_EQ(store_name("anything.exe", "Microsoft.GamingApp_1.0.0.0_x64__8wekyb3d8bbwe"), "Xbox");

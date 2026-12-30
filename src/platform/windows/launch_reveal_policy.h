@@ -6,6 +6,7 @@
 
 #include "src/launch_splash.h"
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <deque>
@@ -226,6 +227,9 @@ namespace platf::launch_reveal::policy {
   // A store that shows its window for this long without anything opening may want a click.
   constexpr std::chrono::seconds attention_delay {10};
   constexpr std::chrono::seconds taking_longer_delay {30};
+  // Anti-cheat programs show a small window of their own while they start.
+  constexpr double maximum_anti_cheat_coverage = 0.5;
+  constexpr std::chrono::seconds slow_anti_cheat_delay {60};
   // A message box from the game waits for an answer.
   constexpr std::chrono::seconds dialog_delay {2};
   // Games often freeze for a moment while loading. This is on top of the 5 seconds
@@ -242,6 +246,8 @@ namespace platf::launch_reveal::policy {
     // When the store's window came to the front or a new window last opened, whichever is later.
     // Absent while no store window is in front.
     std::optional<clock::time_point> store_idle_since {};
+    // An anti-cheat program runs while the game shows only a small window.
+    bool anti_cheat {false};
     // Absent while the game shows no message box.
     std::optional<clock::time_point> dialog_since {};
     // Absent while the game's window responds.
@@ -278,4 +284,19 @@ namespace platf::launch_reveal::policy {
    * @param package_full_name The program's package, or an empty string.
    */
   std::string_view store_name(std::string_view file_name, std::string_view package_full_name);
+
+  struct anti_cheat_t {
+    const wchar_t *program;
+    std::string_view name;
+  };
+
+  /**
+   * @brief Anti-cheat systems with a start-up step of their own. The programs keep running during the game.
+   */
+  constexpr std::array<anti_cheat_t, 4> anti_cheats {{
+    {L"EasyAntiCheat_EOS.exe", "Easy Anti-Cheat"},
+    {L"EasyAntiCheat.exe", "Easy Anti-Cheat"},
+    {L"BEService.exe", "BattlEye"},
+    {L"BEService_x64.exe", "BattlEye"},
+  }};
 }  // namespace platf::launch_reveal::policy
