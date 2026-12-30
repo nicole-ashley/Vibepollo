@@ -1,6 +1,7 @@
 #include "src/launch_splash.h"
 #include "src/launch_splash_input.h"
 #include "src/launch_splash_scene.h"
+#include "src/launch_splash_software.h"
 
 #include <filesystem>
 #include <fstream>
@@ -295,5 +296,61 @@ namespace {
     for (const auto &image : {solid(1, 1, {9, 9, 9}), solid(3000, 1, {9, 9, 9}), solid(1, 3000, {9, 9, 9})}) {
       EXPECT_FALSE(art::compose({}, image, 33, 17).picture.empty());
     }
+  }
+
+  TEST(LaunchSplash, FindsSteamGamesInCommands) {
+    EXPECT_EQ(steam_app_id("steam://rungameid/1234"), 1234u);
+    EXPECT_EQ(steam_app_id("cmd /c start steam://run/1234//-windowed/"), 1234u);
+    EXPECT_EQ(steam_app_id(R"("C:\\Program Files (x86)\\Steam\\Steam.exe" -applaunch 1234 -novid)"), 1234u);
+    EXPECT_EQ(steam_app_id("Steam://RunGameID/1234"), 1234u);
+    // Added to Steam by hand.
+    EXPECT_EQ(steam_app_id("steam://rungameid/12345678901234567890"), 0u);
+    EXPECT_EQ(steam_app_id("steam://open/bigpicture"), 0u);
+    EXPECT_EQ(steam_app_id("notepad.exe"), 0u);
+    EXPECT_EQ(steam_app_id(""), 0u);
+  }
+
+  TEST(LaunchSplash, DrawsInMainMemory) {
+    auto canvas = std::make_shared<art::canvas_t>();
+    canvas->picture = solid(200, 100, {100, 50, 0});
+    software::strip_t message {90, 1, std::vector<std::uint8_t>(200)};
+    message.coverage[7] = 255;
+    software::blender_t blender;
+    blender.set(canvas, message);
+
+    frame_t frame;
+    const auto pixel = [](const std::uint8_t *picture, const int x, const int y) {
+      const auto *at = picture + (y * 200 + x) * 4;
+      return art::color_t {at[2], at[1], at[0]};
+    };
+    // Rows of the captured picture can be padded.
+    std::vector<std::uint8_t> captured(100 * 900, 200);
+    auto *picture = blender.draw(frame, captured.data(), 900);
+    EXPECT_EQ(pixel(picture, 0, 0), (art::color_t {100, 50, 0}));
+    EXPECT_EQ(pixel(picture, 7, 90), (art::color_t {255, 255, 255}));
+    EXPECT_EQ(pixel(picture, 8, 90), (art::color_t {100, 50, 0}));
+
+    // The spinner's head is at the top and moves clockwise without leaving a trail.
+    canvas->spinner_radius = 0.1;
+    frame.spinner_opacity = 1;
+    picture = blender.draw(frame, captured.data(), 900);
+    const auto top = pixel(picture, 99, 71);
+    const auto bottom = pixel(picture, 99, 90);
+    EXPECT_GT(top.b, bottom.b);
+    EXPECT_GT(bottom.b, 0);
+    frame.spinner_turn = 0.5;
+    picture = blender.draw(frame, captured.data(), 900);
+    EXPECT_GT(pixel(picture, 100, 90).b, pixel(picture, 100, 71).b);
+    frame.spinner_opacity = 0;
+    EXPECT_EQ(pixel(blender.draw(frame, captured.data(), 900), 99, 90), (art::color_t {100, 50, 0}));
+
+    frame.brightness = 0.5;
+    EXPECT_EQ(pixel(blender.draw(frame, captured.data(), 900), 0, 0), (art::color_t {50, 25, 0}));
+    frame.brightness = 1;
+    frame.opacity = 0.5;
+    EXPECT_EQ(pixel(blender.draw(frame, captured.data(), 900), 0, 50), (art::color_t {150, 125, 100}));
+    EXPECT_EQ(pixel(blender.draw(frame, nullptr, 0), 0, 50), (art::color_t {50, 25, 0}));
+    frame.opacity = 0;
+    EXPECT_EQ(pixel(blender.draw(frame, captured.data(), 900), 199, 99), (art::color_t {200, 200, 200}));
   }
 }  // namespace

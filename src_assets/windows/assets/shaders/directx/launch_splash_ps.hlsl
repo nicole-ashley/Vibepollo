@@ -16,6 +16,8 @@ cbuffer launch_splash_cbuffer : register(b2) {
     float message_bottom;
     float white;            // scRGB value of white, or 0 for sRGB output.
     float brightness;       // 0 is black.
+    int turns;              // Quarter turns from the captured picture to the upright splash.
+    int3 padding;
 };
 
 #include "include/base_vs_types.hlsl"
@@ -36,9 +38,24 @@ float spinner(float2 position)
     return ring * (0.2 + 0.8 * saturate((behind - 0.25) / 0.75)) * spinner_opacity;
 }
 
+// Undoes rotate_texture_steps in base_vs.hlsl, which has the opposite sign.
+float2 upright(float2 uv)
+{
+    switch (turns) {
+        case 1:
+            return float2(1 - uv.y, uv.x);
+        case 2:
+            return 1 - uv;
+        case 3:
+            return float2(uv.y, 1 - uv.x);
+        default:
+            return uv;
+    }
+}
+
 float4 main_ps(vertex_t input) : SV_Target
 {
-    float2 uv = input.tex_coord;
+    float2 uv = upright(input.tex_coord);
     float3 splash = picture.SampleLevel(def_sampler, uv, 0).rgb;
     float row = (uv.y - message_top) / (message_bottom - message_top);
     float text = row > 0 && row < 1 ? message.SampleLevel(def_sampler, float2(uv.x, row), 0) : 0;
@@ -47,5 +64,5 @@ float4 main_ps(vertex_t input) : SV_Target
     if (white > 0) {
         splash = RemoveSRGBCurve(splash) * white;
     }
-    return float4(lerp(captured.SampleLevel(def_sampler, uv, 0).rgb, splash, opacity), 1);
+    return float4(lerp(captured.SampleLevel(def_sampler, input.tex_coord, 0).rgb, splash, opacity), 1);
 }

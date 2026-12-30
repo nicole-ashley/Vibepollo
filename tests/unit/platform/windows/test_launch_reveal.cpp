@@ -379,6 +379,27 @@ namespace {
     EXPECT_EQ(closing.update({.now = start + 2s, .other_window = true}), result_e::other_window);
   }
 
+  TEST(LaunchReveal, TurnsPicturesOfRotatedDisplaysUpright) {
+    // 3x2 pixels, numbered by row.
+    const auto numbered = [](const int width, const int height, const std::vector<std::uint8_t> &values) {
+      picture_t picture {width, height, {}};
+      for (const auto value : values) {
+        picture.rgb.insert(picture.rgb.end(), 3, value);
+      }
+      return picture;
+    };
+    const auto captured = numbered(3, 2, {0, 1, 2, 3, 4, 5});
+    EXPECT_EQ(upright(captured, 0).rgb, captured.rgb);
+    // Like the cursor in display_vram.cpp: a display turned by 90 degrees has its top left at the bottom left.
+    const auto quarter = upright(captured, 1);
+    EXPECT_EQ(quarter.width, 2);
+    EXPECT_EQ(quarter.height, 3);
+    EXPECT_EQ(quarter.rgb, numbered(2, 3, {3, 0, 4, 1, 5, 2}).rgb);
+    EXPECT_EQ(upright(captured, 2).rgb, numbered(3, 2, {5, 4, 3, 2, 1, 0}).rgb);
+    EXPECT_EQ(upright(captured, 3).rgb, numbered(2, 3, {2, 5, 1, 4, 0, 3}).rgb);
+    EXPECT_EQ(upright(upright(captured, 1), 3).rgb, captured.rgb);
+  }
+
   TEST(LaunchReveal, KnowsStoresByProgramOrPackage) {
     EXPECT_EQ(store_name("Steam.exe", ""), "Steam");
     EXPECT_EQ(store_name("anything.exe", "Microsoft.GamingApp_1.0.0.0_x64__8wekyb3d8bbwe"), "Xbox");

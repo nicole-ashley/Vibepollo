@@ -59,6 +59,26 @@ namespace platf::launch_reveal::policy {
     return {std::max(a.left, b.left), std::max(a.top, b.top), std::min(a.right, b.right), std::min(a.bottom, b.bottom)};
   }
 
+  picture_t upright(picture_t captured, const int turns) {
+    if (turns == 0 || !captured.valid()) {
+      return captured;
+    }
+    const bool sideways = turns % 2 != 0;
+    picture_t result;
+    result.width = sideways ? captured.height : captured.width;
+    result.height = sideways ? captured.width : captured.height;
+    result.rgb.resize(captured.rgb.size());
+    auto *out = result.rgb.data();
+    for (int y = 0; y < result.height; ++y) {
+      for (int x = 0; x < result.width; ++x, out += 3) {
+        const int from_x = turns == 1 ? y : turns == 2 ? captured.width - 1 - x : captured.width - 1 - y;
+        const int from_y = turns == 1 ? captured.height - 1 - x : turns == 2 ? captured.height - 1 - y : x;
+        std::copy_n(at(captured, from_x, from_y), 3, out);
+      }
+    }
+    return result;
+  }
+
   picture_t shrink(const picture_t &source, const int maximum_width) {
     if (!source.valid() || maximum_width <= 0 || source.width <= maximum_width) {
       return source;

@@ -74,6 +74,12 @@ namespace platf::launch_reveal::policy {
   area_t intersect(const area_t &a, const area_t &b);
 
   /**
+   * @brief Undo the rotation of a captured display.
+   * @param turns How many quarter turns the display is rotated, 0 to 3.
+   */
+  picture_t upright(picture_t captured, int turns);
+
+  /**
    * @brief Box-average a picture down to at most `maximum_width` columns.
    */
   picture_t shrink(const picture_t &source, int maximum_width);

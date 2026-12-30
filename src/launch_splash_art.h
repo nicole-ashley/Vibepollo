@@ -59,6 +59,13 @@ namespace launch_splash::art {
     bool dark_text {false};
   };
 
+  /**
+   * @brief Red, green and blue of the text on a canvas.
+   */
+  constexpr int text_value(const canvas_t &canvas) {
+    return canvas.dark_text ? 28 : 255;
+  }
+
   std::optional<color_t> parse_color(std::string_view text);
 
   /**

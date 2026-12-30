@@ -113,6 +113,13 @@ namespace platf::launch_reveal {
       }
     }
 
+    // Windows are placed that way.
+    RECT relative_to_main_display(const RECT &rect) {
+      const auto left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+      const auto top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+      return {rect.left + left, rect.top + top, rect.right + left, rect.bottom + top};
+    }
+
     std::string percent(const std::optional<double> value) {
       return value ? std::format("{:.0f}%", *value * 100) : "unknown";
     }
@@ -828,7 +835,7 @@ namespace platf::launch_reveal {
     copied_ = true;
   }
 
-  void frame_tap_t::publish(ID3D11DeviceContext *context, const RECT &display_rect) {
+  void frame_tap_t::publish(ID3D11DeviceContext *context, const RECT &display_rect, const int turns) {
     const auto now = policy::clock::now();
     if (!copied_ || now - last_publish_ < frame_interval) {
       return;
@@ -847,7 +854,7 @@ namespace platf::launch_reveal {
     }
     auto frame = std::make_shared<frame_t>();
     frame->time = copy_time_;
-    frame->display = display_rect;
+    frame->display = relative_to_main_display(display_rect);
     policy::picture_t picture;
     picture.width = static_cast<int>(std::max(source_width_ >> level_, 1u));
     picture.height = static_cast<int>(std::max(source_height_ >> level_, 1u));
@@ -866,7 +873,33 @@ namespace platf::launch_reveal {
       BOOST_LOG(warning) << "Launch reveal: unsupported captured picture format " << format_;
       return;
     }
+    frame->cells = policy::shrink(policy::upright(std::move(picture), turns), detection_width);
+    submit_frame(std::move(frame));
+  }
+
+  bool picture_tap_t::publish(const std::uint8_t *bgra, const int width, const int height, const policy::clock::time_point time, const RECT &display_rect) {
+    if (!g_watching.load(std::memory_order_relaxed)) {
+      return true;
+    }
+    const auto now = policy::clock::now();
+    if (now - last_publish_ < frame_interval) {
+      return false;
+    }
+    last_publish_ = now;
+    policy::picture_t picture;
+    picture.width = width;
+    picture.height = height;
+    picture.rgb.resize(static_cast<std::size_t>(width) * height * 3);
+    for (std::size_t i = 0; i < static_cast<std::size_t>(width) * height; ++i) {
+      picture.rgb[i * 3] = bgra[i * 4 + 2];
+      picture.rgb[i * 3 + 1] = bgra[i * 4 + 1];
+      picture.rgb[i * 3 + 2] = bgra[i * 4];
+    }
+    auto frame = std::make_shared<frame_t>();
+    frame->time = time;
+    frame->display = relative_to_main_display(display_rect);
     frame->cells = policy::shrink(picture, detection_width);
     submit_frame(std::move(frame));
+    return true;
   }
 }  // namespace platf::launch_reveal
