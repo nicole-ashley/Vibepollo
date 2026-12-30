@@ -2063,10 +2063,6 @@ namespace input {
   }
 
   /**
-   * @brief Called on a thread pool thread to process an input message.
-   * @param input The input context pointer.
-   */
-  /**
    * @brief Keep input from the host while a launch splash hides what it would do.
    *
    * May rewrite a controller packet.
@@ -2167,6 +2163,10 @@ namespace input {
     return verdict.forward;
   }
 
+  /**
+   * @brief Called on a thread pool thread to process an input message.
+   * @param input The input context pointer.
+   */
   void passthrough_next_message(std::shared_ptr<input_t> input) {
     // Geometry notifications share the input worker with packets and synthetic
     // repeats, so cancellation and map replacement remain serialized.

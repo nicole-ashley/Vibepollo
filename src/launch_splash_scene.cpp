@@ -10,7 +10,8 @@
 #include <utility>
 
 namespace launch_splash {
-  std::optional<art::source_t> choose_source(const app_settings_t &app, const global_settings_t &global, const std::string &artwork) {
+  std::optional<art::source_t> choose_source(const app_settings_t &app, const global_settings_t &global, std::vector<std::string> artwork) {
+    std::erase(artwork, std::string {});
     if (!global.enabled || app.mode == "off") {
       return std::nullopt;
     }
@@ -26,9 +27,11 @@ namespace launch_splash {
     } else if (!global.image.empty() && (global.always_use_image || artwork.empty())) {
       source.image_path = global.image;
       source.chosen_by_user = true;
-    } else {
-      source.image_path = artwork;
+    } else if (!artwork.empty()) {
+      source.image_path = artwork.front();
+      artwork.erase(artwork.begin());
     }
+    source.fallbacks = std::move(artwork);
     return source;
   }
 

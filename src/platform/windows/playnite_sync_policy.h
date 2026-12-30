@@ -11,6 +11,7 @@
 
 #include <ctime>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -50,6 +51,11 @@ namespace platf::playnite::sync {
   bool should_reconvert_playnite_image(bool destination_exists, std::string_view recorded_source_signature, std::string_view source_signature);
   void apply_box_art_path(nlohmann::json &app, std::string_view converted_image_path);
   void apply_icon_path(nlohmann::json &app, std::string_view resolved_icon_path);
+
+  /**
+   * @brief Remember the game's background picture. Keeps the old one when the plugin did not say.
+   */
+  void apply_background_path(nlohmann::json &app, const std::optional<std::string> &background_path);
 
   bool should_ttl_delete(const nlohmann::json &app, int delete_after_days, std::time_t now_time, const std::unordered_map<std::string, std::time_t> &last_played_map);
   std::unordered_set<std::string> current_auto_ids(const nlohmann::json &root);

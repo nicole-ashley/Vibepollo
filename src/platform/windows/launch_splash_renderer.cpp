@@ -59,7 +59,7 @@ namespace platf::launch_splash_renderer {
       }
       auto image = img::load_image(utf_utils::from_utf8(path), maximum_artwork_side);
       if (image.empty()) {
-        BOOST_LOG(warning) << "Launch splash: could not read the artwork; using a plain background";
+        BOOST_LOG(warning) << "Launch splash: could not read the artwork \"" << path << '"';
       }
       return image;
     }
@@ -144,8 +144,13 @@ namespace platf::launch_splash_renderer {
     std::shared_ptr<const canvas_t> make_canvas(const ::launch_splash::scene_t &scene, const int width, const int height) {
       const img::CoInitGuard com;
       const auto imaging = make_imaging_factory();
-      const auto artwork = load_artwork(scene.source.image_path);
-      auto canvas = std::make_shared<canvas_t>(compose(scene.source, artwork, width, height));
+      auto source = scene.source;
+      auto artwork = load_artwork(source.image_path);
+      for (auto next = source.fallbacks.begin(); artwork.empty() && next != source.fallbacks.end(); ++next) {
+        artwork = load_artwork(*next);
+        source.chosen_by_user = false;
+      }
+      auto canvas = std::make_shared<canvas_t>(compose(source, artwork, width, height));
       if (canvas->name_y && imaging) {
         const double size = height * canvas->name_height;
         const int strip = std::min(height, static_cast<int>(std::ceil(size * 2)));

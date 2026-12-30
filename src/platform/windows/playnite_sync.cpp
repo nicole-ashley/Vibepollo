@@ -60,6 +60,7 @@ namespace platf::playnite::sync {
   }
 
   void apply_game_metadata_to_app(const Game &game, nlohmann::json &app, const std::filesystem::path &covers_root) {
+    policy::apply_background_path(app, game.background_path);
     try {
       if (!game.box_art_path.empty()) {
         const auto destination = covers_root / ("playnite_" + game.id + ".png");

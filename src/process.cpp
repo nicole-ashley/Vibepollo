@@ -2438,17 +2438,17 @@ namespace proc {
     if (!launches_something || platf::dxgi::is_secure_desktop_active()) {
       return;
     }
-    std::string artwork;
+    std::string cover;
     if (!launch_splash::art::is_placeholder(_app.image_path)) {
-      artwork = validate_app_image_path(_app.image_path);
-      if (artwork == DEFAULT_APP_IMAGE_PATH) {
-        artwork.clear();
+      cover = validate_app_image_path(_app.image_path);
+      if (cover == DEFAULT_APP_IMAGE_PATH) {
+        cover.clear();
       }
     }
     auto source = launch_splash::choose_source(
       {_app.launch_splash, _app.launch_splash_image, _app.launch_splash_color},
       {config::launch_splash.enabled, config::launch_splash.image, config::launch_splash.image_always, config::launch_splash.color},
-      artwork
+      {_app.playnite_background_path, cover, _app.playnite_icon_path}
     );
     if (!source) {
       return;
@@ -4842,6 +4842,13 @@ namespace proc {
             ctx.playnite_id = parse_env_val(this_env, app_node["playnite-id"].get<std::string>());
           } catch (...) {
             ctx.playnite_id.clear();
+          }
+        }
+        ctx.playnite_background_path.clear();
+        ctx.playnite_icon_path.clear();
+        for (const auto &[key, path] : {std::pair {"playnite-background-path", &ctx.playnite_background_path}, std::pair {"playnite-icon-path", &ctx.playnite_icon_path}}) {
+          if (app_node.contains(key) && app_node[key].is_string()) {
+            *path = app_node[key].get<std::string>();
           }
         }
         ctx.playnite_fullscreen = false;

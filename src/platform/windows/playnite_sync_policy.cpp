@@ -370,6 +370,17 @@ namespace platf::playnite::sync::policy {
     }
   }
 
+  void apply_background_path(nlohmann::json &app, const std::optional<std::string> &background_path) {
+    if (!background_path) {
+      return;
+    }
+    if (background_path->empty()) {
+      app.erase("playnite-background-path");
+    } else {
+      app["playnite-background-path"] = *background_path;
+    }
+  }
+
   bool should_ttl_delete(const nlohmann::json &app, int delete_after_days, std::time_t now_time, const std::unordered_map<std::string, std::time_t> &last_played) {
     if (delete_after_days <= 0) {
       return false;

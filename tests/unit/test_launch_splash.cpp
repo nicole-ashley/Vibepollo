@@ -141,26 +141,36 @@ namespace {
   }
 
   TEST(LaunchSplashScene, PrefersTheApplicationsChoiceThenItsArtworkThenTheGlobalImage) {
-    EXPECT_EQ(choose_source({"image", "mine.png", ""}, {}, "cover.png")->image_path, "mine.png");
-    EXPECT_TRUE(choose_source({"image", "mine.png", ""}, {}, "cover.png")->chosen_by_user);
-    EXPECT_EQ(choose_source({}, {.image = "all.png"}, "cover.png")->image_path, "cover.png");
-    EXPECT_FALSE(choose_source({}, {.image = "all.png"}, "cover.png")->chosen_by_user);
-    EXPECT_EQ(choose_source({}, {.image = "all.png"}, "")->image_path, "all.png");
-    EXPECT_EQ(choose_source({}, {.image = "all.png", .always_use_image = true}, "cover.png")->image_path, "all.png");
-    EXPECT_EQ(choose_source({"image", "", ""}, {}, "cover.png")->image_path, "cover.png");
+    EXPECT_EQ(choose_source({"image", "mine.png", ""}, {}, {"cover.png"})->image_path, "mine.png");
+    EXPECT_TRUE(choose_source({"image", "mine.png", ""}, {}, {"cover.png"})->chosen_by_user);
+    EXPECT_EQ(choose_source({}, {.image = "all.png"}, {"cover.png"})->image_path, "cover.png");
+    EXPECT_FALSE(choose_source({}, {.image = "all.png"}, {"cover.png"})->chosen_by_user);
+    EXPECT_EQ(choose_source({}, {.image = "all.png"}, {})->image_path, "all.png");
+    EXPECT_EQ(choose_source({}, {.image = "all.png", .always_use_image = true}, {"cover.png"})->image_path, "all.png");
+    EXPECT_EQ(choose_source({"image", "", ""}, {}, {"cover.png"})->image_path, "cover.png");
   }
 
   TEST(LaunchSplashScene, PlainBackgroundUsesNoImage) {
-    const auto source = choose_source({"plain", "mine.png", "#102030"}, {.image = "all.png", .always_use_image = true}, "cover.png");
+    const auto source = choose_source({"plain", "mine.png", "#102030"}, {.image = "all.png", .always_use_image = true}, {"cover.png"});
     EXPECT_TRUE(source->image_path.empty());
     EXPECT_EQ(source->color, (art::color_t {0x10, 0x20, 0x30}));
-    EXPECT_EQ(choose_source({"plain", "", ""}, {.color = "#040506"}, "")->color, (art::color_t {4, 5, 6}));
+    EXPECT_EQ(choose_source({"plain", "", ""}, {.color = "#040506"}, {})->color, (art::color_t {4, 5, 6}));
+  }
+
+  TEST(LaunchSplashScene, KeepsOtherArtworkForUnreadablePictures) {
+    const auto automatic = choose_source({}, {}, {"background.jpg", "", "icon.png"});
+    EXPECT_EQ(automatic->image_path, "background.jpg");
+    EXPECT_EQ(automatic->fallbacks, std::vector<std::string> {"icon.png"});
+    const auto chosen = choose_source({"image", "mine.png", ""}, {}, {"cover.png"});
+    EXPECT_EQ(chosen->image_path, "mine.png");
+    EXPECT_EQ(chosen->fallbacks, std::vector<std::string> {"cover.png"});
+    EXPECT_TRUE(choose_source({"plain", "", ""}, {}, {"cover.png"})->fallbacks.empty());
   }
 
   TEST(LaunchSplashScene, CanBeTurnedOff) {
-    EXPECT_FALSE(choose_source({"off", "", ""}, {}, ""));
-    EXPECT_FALSE(choose_source({}, {.enabled = false}, ""));
-    EXPECT_TRUE(choose_source({"unknown", "", ""}, {}, ""));
+    EXPECT_FALSE(choose_source({"off", "", ""}, {}, {}));
+    EXPECT_FALSE(choose_source({}, {.enabled = false}, {}));
+    EXPECT_TRUE(choose_source({"unknown", "", ""}, {}, {}));
   }
 
   TEST(LaunchSplashScene, MissingTranslationsStayEnglish) {

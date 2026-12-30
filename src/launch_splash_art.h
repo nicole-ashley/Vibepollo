@@ -43,6 +43,7 @@ namespace launch_splash::art {
     std::string image_path;  // Empty for a plain background.
     bool chosen_by_user {false};  // Fills the screen without the name.
     color_t color {24, 26, 31};
+    std::vector<std::string> fallbacks {};  // The application's other artwork, best first, for when image_path cannot be read.
   };
 
   /**

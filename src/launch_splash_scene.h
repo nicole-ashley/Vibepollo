@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace launch_splash {
   /**
@@ -28,10 +29,10 @@ namespace launch_splash {
   };
 
   /**
-   * @param artwork The application's own artwork, or an empty string.
+   * @param artwork The application's own artwork, best first. Empty strings are ignored.
    * @return Nothing when the application should not have a splash.
    */
-  std::optional<art::source_t> choose_source(const app_settings_t &app, const global_settings_t &global, const std::string &artwork);
+  std::optional<art::source_t> choose_source(const app_settings_t &app, const global_settings_t &global, std::vector<std::string> artwork);
 
   /**
    * @brief Read the splash's sentences from the web interface's translations.

@@ -89,6 +89,7 @@ namespace SunshinePlaynite
                 ["pluginName"] = pluginName ?? string.Empty, ["playtimeMinutes"] = (int)(game.Playtime / 60),
                 ["lastPlayed"] = game.LastActivity.HasValue ? game.LastActivity.Value.ToString("o") : string.Empty,
                 ["boxArtPath"] = FullPath(game.CoverImage), ["iconPath"] = FullPath(game.Icon),
+                ["backgroundPath"] = LocalPath(game.BackgroundImage),
                 ["installed"] = game.IsInstalled, ["tags"] = new string[0]
             };
         }
@@ -103,6 +104,12 @@ namespace SunshinePlaynite
                 WorkingDirectory = action != null && !string.IsNullOrEmpty(action.WorkingDir) ? action.WorkingDir : game.InstallDirectory ?? string.Empty,
                 Source = action
             };
+        }
+
+        // Playnite also accepts web addresses as backgrounds, and keeps those as they are.
+        private string LocalPath(string path)
+        {
+            return path != null && path.IndexOf("://", StringComparison.Ordinal) >= 0 ? string.Empty : FullPath(path);
         }
 
         private string FullPath(string path)

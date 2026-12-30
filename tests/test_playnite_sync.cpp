@@ -115,6 +115,16 @@ TEST(PlayniteSync_MetadataPolicy, KeepsBoxArtWhenIconResolutionFails) {
   EXPECT_FALSE(app.contains("playnite-icon-path"));
 }
 
+TEST(PlayniteSync_MetadataPolicy, KeepsBackgroundUntilPlayniteReportsAnother) {
+  nlohmann::json app = {{"playnite-background-path", "old.jpg"}};
+  apply_background_path(app, std::nullopt);  // An older plugin does not send backgrounds.
+  EXPECT_EQ(app["playnite-background-path"], "old.jpg");
+  apply_background_path(app, "new.jpg");
+  EXPECT_EQ(app["playnite-background-path"], "new.jpg");
+  apply_background_path(app, "");
+  EXPECT_FALSE(app.contains("playnite-background-path"));
+}
+
 TEST(PlayniteSync_ArtPolicy, ReconvertOnlyWhenCacheDoesNotDescribeSource) {
   EXPECT_FALSE(should_reconvert_playnite_image(true, "cover-a|12|100", "cover-a|12|100"));
   EXPECT_TRUE(should_reconvert_playnite_image(false, "cover-a|12|100", "cover-a|12|100"));
