@@ -290,6 +290,103 @@ namespace {
     activity.now = start + 9s;
     EXPECT_TRUE(message.update(activity));
     EXPECT_EQ(message.shown(), message_e::needs_attention);
+    EXPECT_EQ(message.waiting(), waiting_e::game);
+  }
+
+  TEST(LaunchReveal, NamesWhoMayBeWaiting) {
+    const auto start = clock::now();
+    message_t message {start};
+    activity_t activity;
+    const auto at = [&](const clock::duration time) {
+      activity.now = start + time;
+      return message.update(activity);
+    };
+    activity.store_idle_since = start;
+    at(10s);
+    EXPECT_TRUE(at(12s));
+    EXPECT_EQ(message.waiting(), waiting_e::store);
+    // The same message about someone else.
+    activity.system_dialog_since = start + 13s;
+    EXPECT_FALSE(at(14s));
+    at(15s);
+    EXPECT_TRUE(at(17s));
+    EXPECT_EQ(message.shown(), message_e::needs_attention);
+    EXPECT_EQ(message.waiting(), waiting_e::windows);
+  }
+
+  TEST(LaunchReveal, SignsOfAPromptAskForAttentionUntilTheyEnd) {
+    const auto start = clock::now();
+    const auto shown = [&](activity_t activity, const clock::duration time) {
+      message_t message {start};
+      activity.game_window = true;
+      activity.now = start + time;
+      message.update(activity);
+      activity.now += message_settle_time;
+      message.update(activity);
+      return message.shown();
+    };
+    EXPECT_EQ(shown({.likely_dialog_since = start}, 3s), message_e::loading);
+    EXPECT_EQ(shown({.likely_dialog_since = start}, 5s), message_e::needs_attention);
+    EXPECT_EQ(shown({.idle_since = start}, 5s), message_e::loading);
+    EXPECT_EQ(shown({.idle_since = start}, 10s), message_e::needs_attention);
+    // Neither an anti-cheat program nor a frozen window waits for the player.
+    EXPECT_EQ(shown({.anti_cheat = true, .likely_dialog_since = start, .idle_since = start}, 20s), message_e::starting_anti_cheat);
+    EXPECT_EQ(shown({.frozen_since = start + 10s, .idle_since = start}, 20s), message_e::loading);
+
+    message_t message {start};
+    activity_t activity {.now = start + 10s, .game_window = true, .idle_since = start};
+    message.update(activity);
+    activity.now = start + 12s;
+    message.update(activity);
+    EXPECT_EQ(message.shown(), message_e::needs_attention);
+    activity.idle_since.reset();
+    message.update(activity);
+    activity.now = start + 14s;
+    message.update(activity);
+    EXPECT_EQ(message.shown(), message_e::loading);
+  }
+
+  TEST(LaunchReveal, AStillWindowIsMeasuredByItsOwnPicture) {
+    const auto start = clock::now();
+    const area_t area {0.25, 0.25, 0.75, 0.75};
+    stillness_t stillness;
+    auto picture = solid(64, 36, 40);
+    EXPECT_FALSE(stillness.update(start, 1, area, nullptr));
+    EXPECT_EQ(stillness.update(start + 1s, 1, area, &picture), start + 1s);
+    // The desktop around it does not matter.
+    paint(picture, 0, 0, 10, 36, 200);
+    EXPECT_EQ(stillness.update(start + 2s, 1, area, &picture), start + 1s);
+    paint(picture, 30, 15, 31, 16, 200);
+    EXPECT_EQ(stillness.update(start + 3s, 1, area, &picture), start + 3s);
+    EXPECT_EQ(stillness.update(start + 4s, 1, area, &picture), start + 3s);
+    EXPECT_EQ(stillness.update(start + 5s, 2, area, &picture), start + 5s);
+  }
+
+  TEST(LaunchReveal, AnApplicationIsQuietWhileItDoesAlmostNothing) {
+    const auto start = clock::now();
+    quietness_t quietness;
+    EXPECT_TRUE(quietness.due(start));
+    quietness.update(start, {{1, {5s, 1000}}});
+    EXPECT_FALSE(quietness.due(start + 500ms));
+    EXPECT_FALSE(quietness.since());
+    quietness.update(start + 1s, {{1, {5s + 20ms, 2000}}});
+    quietness.update(start + 2s, {{1, {5s + 40ms, 3000}}});
+    EXPECT_EQ(quietness.since(), start);
+    EXPECT_NEAR(quietness.cpu(), 0.02, 0.001);
+    // Work, downloads and new programs are progress.
+    quietness.update(start + 3s, {{1, {5s + 540ms, 3000}}});
+    EXPECT_FALSE(quietness.since());
+    quietness.update(start + 4s, {{1, {5s + 540ms, 3000}}});
+    EXPECT_EQ(quietness.since(), start + 3s);
+    quietness.update(start + 5s, {{1, {5s + 540ms, 9'000'000}}});
+    EXPECT_FALSE(quietness.since());
+    quietness.update(start + 6s, {{1, {5s + 540ms, 9'000'000}}, {2, {0s, 0}}});
+    EXPECT_FALSE(quietness.since());
+    // A process that ends changes nothing.
+    quietness.update(start + 7s, {{1, {5s + 540ms, 9'000'000}}});
+    EXPECT_EQ(quietness.since(), start + 6s);
+    quietness.update(start + 8s, {});
+    EXPECT_FALSE(quietness.since());
   }
 
   TEST(LaunchReveal, AShortStepDoesNotFlicker) {

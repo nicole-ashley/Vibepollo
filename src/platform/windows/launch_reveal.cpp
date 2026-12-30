@@ -29,6 +29,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <psapi.h>
 #include <thread>
 #include <vector>
 
@@ -178,6 +179,49 @@ namespace platf::launch_reveal {
       std::array<wchar_t, 256> name {};
       const int length = GetClassNameW(window, name.data(), static_cast<int>(name.size()));
       return utf_utils::to_utf8(std::wstring(name.data(), static_cast<std::size_t>(std::max(length, 0))));
+    }
+
+    // A message that blocks the window it belongs to.
+    bool blocks_its_owner(HWND window) {
+      const auto owner = GetWindow(window, GW_OWNER);
+      return owner && !IsWindowEnabled(owner);
+    }
+
+    // Closable, but neither resizable nor minimisable.
+    bool looks_like_message(HWND window) {
+      const auto style = GetWindowLongPtrW(window, GWL_STYLE);
+      return (style & WS_CAPTION) == WS_CAPTION && (style & WS_SYSMENU) != 0 && (style & (WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX)) == 0;
+    }
+
+    // Such as a missing DLL, a crash or a blocked program.
+    bool is_system_error(const window_t &window) {
+      if (!window.process.matched_by.empty()) {
+        return false;
+      }
+      if (_stricmp(file_name(window.process.exe).c_str(), "WerFault.exe") == 0) {
+        return true;
+      }
+      std::array<wchar_t, MAX_PATH> windows {};
+      const auto length = GetSystemWindowsDirectoryW(windows.data(), static_cast<UINT>(windows.size()));
+      return window.window_class == "#32770" && length > 0 && length < windows.size() &&
+             foreground_app::path_is_under_directory(window.process.exe, utf_utils::to_utf8(windows.data()));
+    }
+
+    std::optional<policy::usage_t> read_usage(const DWORD pid) {
+      const winrt::handle process {OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)};
+      FILETIME created {};
+      FILETIME ended {};
+      FILETIME kernel {};
+      FILETIME user {};
+      IO_COUNTERS io {};
+      if (!process || !GetProcessTimes(process.get(), &created, &ended, &kernel, &user) || !GetProcessIoCounters(process.get(), &io)) {
+        return std::nullopt;
+      }
+      const auto ticks = [](const FILETIME &time) {
+        return (static_cast<std::int64_t>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
+      };
+      // In steps of 100 ns. Downloads count as "other" transfers.
+      return policy::usage_t {std::chrono::nanoseconds((ticks(kernel) + ticks(user)) * 100), io.ReadTransferCount + io.WriteTransferCount + io.OtherTransferCount};
     }
 
     // Store apps can live inside a frame window owned by ApplicationFrameHost.exe.
@@ -479,15 +523,16 @@ namespace platf::launch_reveal {
           store_ = store;
           store_since_ = now_;
         }
-        const bool dialog = std::ranges::any_of(windows, [](const window_t &window) {
-          return window.window_class == "#32770" && !window.process.matched_by.empty();
-        });
-        if (!dialog) {
-          dialog_since_.reset();
-        } else if (!dialog_since_) {
-          dialog_since_ = now_;
-          log("the application shows a message box");
-        }
+        track(dialog_since_, std::ranges::any_of(windows, [](const window_t &window) {
+                return !window.process.matched_by.empty() && (window.window_class == "#32770" || (window.area.size() < policy::fullscreen_coverage && blocks_its_owner(window.handle)));
+              }),
+              "the application shows a message box");
+        // An older one is not about this launch.
+        track(system_dialog_since_, std::ranges::any_of(windows, [this](const window_t &window) {
+                return is_system_error(window) && known_windows_.at(window.handle).time > start_;
+              }),
+              "Windows shows a message box");
+        watch_for_prompt(windows);
         policy::activity_t activity;
         activity.now = now_;
         activity.game_window = game_window || frozen_since_;
@@ -496,17 +541,92 @@ namespace platf::launch_reveal {
         }
         activity.frozen_since = frozen_since_;
         activity.dialog_since = dialog_since_;
+        activity.system_dialog_since = system_dialog_since_;
+        activity.likely_dialog_since = likely_dialog_since_;
+        activity.idle_since = idle_since_;
         activity.anti_cheat = !anti_cheat_.empty();
         if (store_since_) {
           activity.store_idle_since = std::max(*store_since_, last_new_window_);
         }
         if (message_.update(activity)) {
-          std::string_view subject = dialog_since_ ? target_.name : store_;
+          std::string_view subject = store_;
           if (message_.shown() == policy::message_e::starting_anti_cheat) {
             subject = anti_cheat_;
+          } else if (message_.waiting() == policy::waiting_e::game) {
+            subject = target_.name;
+          } else if (message_.waiting() == policy::waiting_e::windows) {
+            subject = "Windows";
+          }
+          if (message_.shown() == policy::message_e::needs_attention) {
+            log(std::format("{} may need attention", subject));
           }
           ::launch_splash::set_message(target_.launch, message_.shown(), subject);
         }
+      }
+
+      void track(std::optional<policy::clock::time_point> &since, const bool present, const std::string_view text) {
+        if (!present) {
+          since.reset();
+        } else if (!since) {
+          since = now_;
+          log(std::string(text));
+        }
+      }
+
+      /**
+       * @brief Look for signs that the application's small window waits for the player.
+       */
+      void watch_for_prompt(const std::vector<window_t> &windows) {
+        likely_dialog_since_.reset();
+        idle_since_.reset();
+        const auto window = std::ranges::find_if(windows, [](const window_t &entry) {
+          return !entry.process.matched_by.empty() && !entry.passive;
+        });
+        if (window == windows.end() || window->area.size() >= policy::fullscreen_coverage) {
+          prompt_window_ = {};
+          return;
+        }
+        if (window->handle != prompt_window_) {
+          prompt_window_ = window->handle;
+          prompt_logged_ = false;
+          quietness_ = {};
+        }
+        const auto still_since = stillness_.update(now_, reinterpret_cast<std::uintptr_t>(window->handle), window->area, frames_.empty() ? nullptr : &frames_.newest()->cells);
+        const bool message = looks_like_message(window->handle);
+        if (message) {
+          likely_dialog_since_ = still_since;
+        }
+        // Listing all processes would only slow down an application that is visibly loading.
+        if (!still_since || now_ - *still_since < policy::usage_interval) {
+          quietness_ = {};
+        } else if (quietness_.due(now_)) {
+          quietness_.update(now_, read_usage());
+        }
+        if (still_since && quietness_.since()) {
+          idle_since_ = std::max(*still_since, *quietness_.since());
+        }
+        if (!prompt_logged_ && still_since && now_ - *still_since >= policy::attention_delay) {
+          prompt_logged_ = true;
+          log(std::format("small window of {} is still (window {} of display, {}, processor {}, {:.0f} KB/s)", file_name(window->process.exe), percent(window->area.size()), message ? "looks like a message" : "does not look like a message", percent(quietness_.cpu()), quietness_.bytes() / 1024));
+        }
+      }
+
+      std::map<std::uint32_t, policy::usage_t> read_usage() {
+        std::map<std::uint32_t, policy::usage_t> result;
+        std::vector<DWORD> ids(4096);
+        DWORD bytes = 0;
+        if (!EnumProcesses(ids.data(), static_cast<DWORD>(ids.size() * sizeof(DWORD)), &bytes)) {
+          return result;
+        }
+        ids.resize(bytes / sizeof(DWORD));
+        for (const auto pid : ids) {
+          if (pid != 0 && !process(pid).matched_by.empty()) {
+            if (const auto usage = launch_reveal::read_usage(pid)) {
+              result.emplace(pid, *usage);
+            }
+          }
+        }
+        return result;
       }
 
       policy::observation_t observe(const std::vector<window_t> &windows, const std::shared_ptr<const frame_t> &frame) {
@@ -709,6 +829,13 @@ namespace platf::launch_reveal {
       std::string store_;
       std::optional<policy::clock::time_point> store_since_;
       std::optional<policy::clock::time_point> dialog_since_;
+      std::optional<policy::clock::time_point> system_dialog_since_;
+      std::optional<policy::clock::time_point> likely_dialog_since_;
+      std::optional<policy::clock::time_point> idle_since_;
+      policy::stillness_t stillness_;
+      policy::quietness_t quietness_;
+      HWND prompt_window_ {};
+      bool prompt_logged_ {false};
       policy::clock::time_point last_new_window_ {start_};
       std::string_view anti_cheat_;
       policy::clock::time_point anti_cheat_checked_ {};
