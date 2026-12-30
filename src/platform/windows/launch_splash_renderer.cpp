@@ -155,14 +155,7 @@ namespace platf::launch_splash_renderer {
         const int strip = std::min(height, static_cast<int>(std::ceil(size * 2)));
         const int top = std::clamp(static_cast<int>(height * *canvas->name_y) - strip / 2, 0, height - strip);
         const auto coverage = draw_text(imaging.get(), width, strip, {{scene.game, height * *canvas->name_y - top, size * 0.72, true, 1.0f}});
-        const int value = art::text_value(*canvas);
-        auto *out = &canvas->picture.bgra[static_cast<std::size_t>(top) * width * 4];
-        for (const int alpha : coverage) {
-          for (int c = 0; c < 3; ++c) {
-            out[c] = static_cast<std::uint8_t>((out[c] * (255 - alpha) + value * alpha + 127) / 255);
-          }
-          out += 4;
-        }
+        art::draw_name(*canvas, coverage, top, size * 0.72);
       }
       return canvas;
     }
@@ -216,9 +209,10 @@ namespace platf::launch_splash_renderer {
   ::launch_splash::software::strip_t draw_message(const canvas_t &canvas, const ::launch_splash::frame_t &frame) {
     const int width = canvas.picture.width;
     const int height = canvas.picture.height;
-    // Room for the message and the hint below it.
-    const int top = std::clamp(static_cast<int>(height * (canvas.message_y - 0.045)), 0, height - 1);
-    const int bottom = std::clamp(static_cast<int>(height * (canvas.message_y + 0.08)), top + 1, height);
+    // Room for the message, the hint below it and the glow around them and the spinner.
+    const double glow = canvas.glow ? message_size * art::glow_reach : 0;
+    const int top = std::clamp(static_cast<int>(height * ((canvas.glow ? std::min(canvas.message_y, canvas.spinner_y - canvas.spinner_radius) : canvas.message_y) - std::max(glow, 0.045))), 0, height - 1);
+    const int bottom = std::clamp(static_cast<int>(height * (canvas.message_y + 0.08 + glow)), top + 1, height);
     const double center = height * canvas.message_y - top;
     // The message stays in place when a hint appears.
     std::vector<line_t> lines {{frame.message, center, height * message_size, false, 0.88f}};
@@ -233,6 +227,7 @@ namespace platf::launch_splash_renderer {
     } else {
       strip.coverage.resize(static_cast<std::size_t>(width) * strip.height);
     }
+    add_glow(strip, canvas, height * message_size);
     return strip;
   }
 
@@ -271,7 +266,16 @@ namespace platf::launch_splash_renderer {
       return true;
     }
     const auto strip = draw_message(*canvas_, frame);
-    message_view_ = upload(device, strip.coverage.data(), width_, strip.height, width_, DXGI_FORMAT_R8_UNORM);
+    // Red is the text, green its glow and blue the spinner's glow.
+    std::vector<std::uint8_t> pixels(strip.coverage.size() * 4);
+    for (std::size_t i = 0; i < strip.coverage.size(); ++i) {
+      pixels[i * 4] = strip.coverage[i];
+      if (!strip.glow.empty()) {
+        pixels[i * 4 + 1] = strip.glow[i];
+        pixels[i * 4 + 2] = strip.spinner_glow[i];
+      }
+    }
+    message_view_ = upload(device, pixels.data(), width_, strip.height, width_ * 4, DXGI_FORMAT_R8G8B8A8_UNORM);
     message_ = key;
     message_top_ = static_cast<double>(strip.top) / height_;
     message_bottom_ = static_cast<double>(strip.top + strip.height) / height_;

@@ -281,6 +281,7 @@ namespace {
     EXPECT_EQ(pixel(light.picture, 0.5, 0.5)[0], 200);
     EXPECT_EQ(pixel(light.picture, 0.5, 0.5)[2], 240);
     EXPECT_TRUE(light.dark_text);
+    EXPECT_FALSE(light.glow);
     EXPECT_TRUE(light.name_y);
     EXPECT_FALSE(art::compose({}, {}, 64, 36).dark_text);
   }
@@ -288,6 +289,7 @@ namespace {
   TEST(LaunchSplashArt, ACoverStandsOnADarkCopyWithoutTheName) {
     const auto canvas = art::compose({}, solid(600, 900, {200, 100, 50}), 640, 360);
     EXPECT_FALSE(canvas.name_y);
+    EXPECT_TRUE(canvas.glow);
     EXPECT_NEAR(pixel(canvas.picture, 0.5, 0.43)[2], 200, 2);
     EXPECT_LT(pixel(canvas.picture, 0.05, 0.43)[2], 90);
   }
@@ -302,6 +304,68 @@ namespace {
     for (const auto &image : {solid(1, 1, {9, 9, 9}), solid(3000, 1, {9, 9, 9}), solid(1, 3000, {9, 9, 9})}) {
       EXPECT_FALSE(art::compose({}, image, 33, 17).picture.empty());
     }
+  }
+
+  TEST(LaunchSplashArt, TextGlowsEvenlyAndFadesOut) {
+    std::vector<std::uint8_t> coverage(400 * 300);
+    for (int y = 145; y < 155; ++y) {
+      std::fill_n(coverage.begin() + y * 400 + 195, 10, 255);
+    }
+    const auto glow = art::text_glow(coverage, 400, 300, 20);
+    const auto at = [&](const int x, const int y) {
+      return static_cast<int>(glow[y * 400 + x]);
+    };
+    EXPECT_GT(at(199, 149), at(210, 149));
+    EXPECT_GT(at(210, 149), at(230, 149));
+    EXPECT_GT(at(230, 149), 0);
+    // No side is darker, unlike a shadow.
+    EXPECT_NEAR(at(215, 149), at(184, 149), 2);
+    EXPECT_NEAR(at(199, 165), at(199, 134), 2);
+    EXPECT_EQ(at(0, 0), 0);
+    EXPECT_EQ(at(199, 149 - static_cast<int>(20 * art::glow_reach) - 12), 0);
+  }
+
+  TEST(LaunchSplashArt, OnlyANameOnArtworkGlows) {
+    std::vector<std::uint8_t> coverage(200 * 4);
+    std::fill_n(coverage.begin() + 90, 20, 255);
+    art::canvas_t canvas;
+    canvas.picture = solid(200, 100, {200, 200, 200});
+    canvas.glow = true;
+    art::draw_name(canvas, coverage, 50, 5);
+    EXPECT_EQ(canvas.picture.bgra[(50 * 200 + 100) * 4], 255);
+    EXPECT_LT(pixel(canvas.picture, 0.5, 0.48)[0], 190);
+    EXPECT_EQ(pixel(canvas.picture, 0.0, 0.0)[0], 200);
+
+    canvas.picture = solid(200, 100, {200, 200, 200});
+    canvas.glow = false;
+    art::draw_name(canvas, coverage, 50, 5);
+    EXPECT_EQ(pixel(canvas.picture, 0.5, 0.48)[0], 200);
+    software::strip_t strip {50, 4, coverage};
+    software::add_glow(strip, canvas, 5);
+    EXPECT_TRUE(strip.glow.empty());
+  }
+
+  TEST(LaunchSplash, TheSpinnersGlowFadesWithIt) {
+    auto canvas = std::make_shared<art::canvas_t>();
+    canvas->picture = solid(200, 100, {200, 200, 200});
+    canvas->spinner_radius = 0.1;
+    canvas->glow = true;
+    software::strip_t message {50, 50, std::vector<std::uint8_t>(200 * 50)};
+    add_glow(message, *canvas, 5);
+    software::blender_t blender;
+    blender.set(canvas, message);
+    frame_t frame;
+    const auto beside = [&](const float opacity) {
+      frame.spinner_opacity = opacity;
+      // Just outside of the ring.
+      return static_cast<int>(blender.draw(frame, nullptr, 0)[(81 * 200 + 113) * 4]);
+    };
+    EXPECT_EQ(beside(0), 200);
+    const int half = beside(0.5);
+    const int full = beside(1);
+    EXPECT_LT(half, 200);
+    EXPECT_LT(full, half);
+    EXPECT_EQ(beside(0), 200);
   }
 
   TEST(LaunchSplash, FindsSteamGamesInCommands) {

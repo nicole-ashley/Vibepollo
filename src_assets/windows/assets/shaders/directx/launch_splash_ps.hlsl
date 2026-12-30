@@ -1,6 +1,6 @@
 Texture2D captured : register(t0);
 Texture2D picture : register(t1);
-Texture2D<float> message : register(t2);
+Texture2D message : register(t2);  // The text, its glow and the spinner's glow.
 SamplerState def_sampler : register(s0);
 
 // Matches constants_t in launch_splash_renderer.cpp.
@@ -60,8 +60,9 @@ float4 main_ps(vertex_t input) : SV_Target
     float2 uv = upright(input.tex_coord);
     float3 splash = picture.SampleLevel(def_sampler, uv, 0).rgb;
     float row = (uv.y - message_top) / (message_bottom - message_top);
-    float text = row > 0 && row < 1 ? message.SampleLevel(def_sampler, float2(uv.x, row), 0) : 0;
-    splash = lerp(splash, text_color.rgb, max(text, spinner(uv * size)));
+    float3 text = row > 0 && row < 1 ? message.SampleLevel(def_sampler, float2(uv.x, row), 0).rgb : 0;
+    splash *= (1 - text.g) * (1 - text.b * spinner_opacity);
+    splash = lerp(splash, text_color.rgb, max(text.r, spinner(uv * size)));
     splash *= brightness;
     if (white > 0) {
         splash = RemoveSRGBCurve(splash) * white;
