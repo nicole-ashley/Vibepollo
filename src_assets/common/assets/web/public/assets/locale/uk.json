@@ -7,6 +7,7 @@
     "needs_attention": "Можливо, {store} потребує вашої уваги",
     "taking_longer": "Це триває довше, ніж зазвичай",
     "not_responding": "{game} не відповідає",
+    "closing": "Закриття {game}…",
     "press_any_button": "Натисніть будь-яку кнопку, щоб показати екран"
   },
   "_common": {

@@ -49,6 +49,46 @@ namespace {
     EXPECT_FLOAT_EQ(splash.frame(start + 10s)->opacity, 1.0f);
   }
 
+  TEST(LaunchSplash, CoversTheScreenAgainWhenTheApplicationCloses) {
+    const auto start = clock::now();
+    auto splash = drawn_splash(start);
+    EXPECT_FALSE(splash.cover(start + 5s));
+    EXPECT_TRUE(splash.reveal(start + 10s));
+    EXPECT_FALSE(splash.frame(start + 60s));
+    EXPECT_FALSE(splash.closing());
+
+    EXPECT_TRUE(splash.cover(start + 60s));
+    EXPECT_TRUE(splash.closing());
+    EXPECT_FALSE(splash.cover(start + 61s));
+    // Opaque black at once.
+    const auto first = splash.frame(start + 60s);
+    EXPECT_FLOAT_EQ(first->opacity, 1.0f);
+    EXPECT_FLOAT_EQ(first->brightness, 0.0f);
+    EXPECT_EQ(first->message, "Closing Game…");
+    splash.mark_drawn(start + 60s);
+    EXPECT_FLOAT_EQ(splash.frame(start + 61s)->brightness, 1.0f);
+    EXPECT_FALSE(splash.frame(start + 60s + closing_limit + fade_time));
+    splash.mark_drawn(start + 62s);
+    EXPECT_TRUE(splash.press(start + 62s));
+    EXPECT_FALSE(splash.frame(start + 63s));
+    EXPECT_TRUE(splash.cover(start + 70s));
+  }
+
+  TEST(LaunchSplash, OnlyAClosingSplashOutlivesTheApplication) {
+    const auto launch = show({.game = "Game", .source = {}, .texts = {}});
+    release();
+    EXPECT_FALSE(current());
+    EXPECT_FALSE(cover(launch));
+    const auto next = show({.game = "Game", .source = {}, .texts = {}});
+    reveal(next, "test");
+    EXPECT_FALSE(cover(launch));
+    EXPECT_TRUE(cover(next));
+    release();
+    EXPECT_TRUE(current());
+    remove();
+    EXPECT_FALSE(current());
+  }
+
   TEST(LaunchSplash, AlwaysEndsEvenWithoutADetector) {
     const auto start = clock::now();
     auto splash = drawn_splash(start);

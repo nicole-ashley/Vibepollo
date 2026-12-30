@@ -7,6 +7,7 @@
     "needs_attention": "{store}: beavatkozásra lehet szükség",
     "taking_longer": "Ez a szokásosnál tovább tart",
     "not_responding": "{game} nem válaszol",
+    "closing": "{game} bezárása…",
     "press_any_button": "Nyomjon meg egy gombot a képernyő megjelenítéséhez"
   },
   "_common": {

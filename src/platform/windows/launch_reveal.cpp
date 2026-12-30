@@ -1,6 +1,6 @@
 /**
  * @file src/platform/windows/launch_reveal.cpp
- * @brief Watches a launch behind its splash and decides when to reveal the application.
+ * @brief Watches an application: when to reveal it after its launch, and when to hide the desktop as it closes.
  */
 #include "launch_reveal.h"
 
@@ -38,6 +38,9 @@ namespace platf::launch_reveal {
   namespace {
     constexpr auto poll_interval = 100ms;
     constexpr auto frame_interval = 200ms;
+    // While the application runs, the encoders do the urgent part.
+    constexpr auto playing_interval = 250ms;
+    constexpr auto playing_scan_interval = 2s;
     // Windows are polled, so a frame this fresh may already show the new window.
     constexpr auto baseline_margin = 300ms;
     constexpr auto frame_history = 3s;
@@ -58,6 +61,14 @@ namespace platf::launch_reveal {
     std::atomic_bool g_watching {false};
     std::mutex g_frame_mutex;
     std::shared_ptr<const frame_t> g_frame;
+
+    // The full-screen window that the encoders keep an eye on, or null.
+    std::atomic<HWND> g_game_window {nullptr};
+    std::atomic<DWORD> g_game_pid {0};
+    std::atomic<std::uint64_t> g_game_launch {0};
+    // What that costs.
+    std::atomic<std::uint64_t> g_checks {0};
+    std::atomic<std::int64_t> g_check_nanoseconds {0};
 
     void submit_frame(std::shared_ptr<const frame_t> frame) {
       std::lock_guard lock(g_frame_mutex);
@@ -209,18 +220,169 @@ namespace platf::launch_reveal {
         std::mutex mutex;
         std::condition_variable_any wake;
         std::unique_lock lock(mutex);
-        while (!stop.stop_requested() && !poll()) {
-          wake.wait_for(lock, stop, poll_interval, [] {
+        while (!stop.stop_requested()) {
+          step();
+          wake.wait_for(lock, stop, phase_ == phase_e::playing ? playing_interval : poll_interval, [] {
             return false;
           });
         }
       }
 
+      enum class phase_e {
+        launching,
+        playing,
+        closing,
+      };
+
+      void step() {
+        now_ = policy::clock::now();
+        switch (phase_) {
+          case phase_e::launching:
+            if (poll()) {
+              start_playing();
+            }
+            break;
+          case phase_e::playing:
+            // The frame around a Store application can outlive it, without being on screen.
+            if (game_process_ && WaitForSingleObject(game_process_.get(), 0) == WAIT_OBJECT_0) {
+              g_game_pid = 0;
+            }
+            cover_if_closed();
+            if (::launch_splash::showing(target_.launch)) {
+              start_closing();
+            } else if (now_ - last_scan_ >= playing_scan_interval) {
+              find_window_to_watch();
+            }
+            break;
+          case phase_e::closing:
+            if (!::launch_splash::showing(target_.launch) || poll_closing()) {
+              start_playing();
+            }
+            break;
+        }
+      }
+
+      void start_playing() {
+        phase_ = phase_e::playing;
+        g_watching = false;
+        if (!frames_.empty()) {
+          display_ = frames_.newest()->display;
+        }
+        find_window_to_watch();
+      }
+
       /**
-       * @return Whether the splash is gone, so that there is nothing left to watch.
+       * @brief Pick the window whose closing would show the desktop: one that fills the streamed display.
+       */
+      void find_window_to_watch() {
+        last_scan_ = now_;
+        refresh_game();
+        const auto windows = enumerate({});
+        const auto game = std::ranges::find_if(windows, [&](const window_t &window) {
+          return !window.process.matched_by.empty() && window.area.size() >= policy::fullscreen_coverage && on_streamed_display(window.handle);
+        });
+        const bool in_front = game != windows.end() && std::none_of(windows.begin(), game, [&](const window_t &above) {
+          return !above.passive && above.process.matched_by.empty() && policy::intersect(above.area, game->area).size() > policy::maximum_covered;
+        });
+        if (!in_front) {
+          // It may have closed just now.
+          if (!cover_if_closed()) {
+            g_game_window = nullptr;
+          }
+          return;
+        }
+        if (g_game_window.load() == game->handle) {
+          return;
+        }
+        DWORD owner = 0;
+        GetWindowThreadProcessId(game->handle, &owner);
+        game_process_.attach(OpenProcess(SYNCHRONIZE, FALSE, game->pid));
+        g_game_window = nullptr;
+        g_game_pid = owner;
+        g_game_launch = target_.launch;
+        g_game_window = game->handle;
+        log(std::format("watching for {} to close", file_name(game->process.exe)));
+      }
+
+      bool on_streamed_display(HWND window) const {
+        MONITORINFO monitor {};
+        monitor.cbSize = sizeof(monitor);
+        // The position stays when an application changes the resolution.
+        return !display_ || (GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor) && monitor.rcMonitor.left == display_->left && monitor.rcMonitor.top == display_->top);
+      }
+
+      void start_closing() {
+        phase_ = phase_e::closing;
+        closing_ = policy::closing_t(now_);
+        reveal_ = policy::reveal_t(now_, policy::fullscreen_coverage);
+        frames_ = policy::history_t<std::shared_ptr<const frame_t>>(frame_history);
+        baseline_.reset();
+        game_window_ = {};
+        game_first_seen_.reset();
+        submit_frame(nullptr);
+        known_windows_.clear();
+        for (const auto &window : enumerate(display_)) {
+          known_windows_.try_emplace(window.handle, sighting_t {now_, nullptr});
+        }
+        g_watching = true;
+      }
+
+      /**
+       * @return Whether the screen is shown again.
+       */
+      bool poll_closing() {
+        if (platf::dxgi::is_secure_desktop_active()) {
+          return finish("Windows is showing a secure screen");
+        }
+        take_frame();
+        refresh_game();
+        const auto frame = frames_.empty() ? nullptr : frames_.newest();
+        const auto windows = enumerate(frame ? std::optional(frame->display) : display_);
+        remember_windows(windows);
+        const auto observation = observe(windows, frame);
+
+        policy::closing_t::observation_t closing;
+        closing.now = now_;
+        closing.running = game_process_ && WaitForSingleObject(game_process_.get(), 0) == WAIT_TIMEOUT;
+        closing.full_screen_window = observation.window_present && observation.coverage >= policy::fullscreen_coverage;
+        closing.other_window = std::ranges::any_of(windows, [](const window_t &window) {
+          if (_stricmp(file_name(window.process.exe).c_str(), "WerFault.exe") == 0) {
+            return true;
+          }
+          return !window.process.matched_by.empty() && window.area.size() < policy::fullscreen_coverage && (window.window_class == "#32770" || window.area.size() >= policy::minimum_window_coverage);
+        });
+        if (closing.full_screen_window) {
+          ::launch_splash::set_message(target_.launch, policy::message_e::loading);
+        }
+        if (reveal_.update(observation) == policy::reveal_t::result_e::reveal) {
+          return finish("the application has opened another window");
+        }
+        switch (closing_.update(closing)) {
+          case policy::closing_t::result_e::other_window:
+            return finish("a launcher or message is open");
+          case policy::closing_t::result_e::still_running:
+            return finish("the application runs on without a window");
+          default:
+            return false;
+        }
+      }
+
+      void remember_windows(const std::vector<window_t> &windows) {
+        for (const auto &window : windows) {
+          const bool is_new = !known_windows_.contains(window.handle);
+          if (is_new) {
+            known_windows_.emplace(window.handle, sighting_t {now_, frames_.at(now_ - baseline_margin).value_or(nullptr)});
+          }
+          if (is_new && !window.passive && window.process.matched_by.empty()) {
+            last_new_window_ = now_;
+          }
+        }
+      }
+
+      /**
+       * @return Whether the splash is gone.
        */
       bool poll() {
-        now_ = policy::clock::now();
         if (!::launch_splash::showing(target_.launch)) {
           return true;
         }
@@ -232,15 +394,7 @@ namespace platf::launch_reveal {
 
         const auto frame = frames_.empty() ? nullptr : frames_.newest();
         const auto windows = enumerate(frame ? std::optional(frame->display) : std::nullopt);
-        for (const auto &window : windows) {
-          const bool is_new = !known_windows_.contains(window.handle);
-          if (is_new) {
-            known_windows_.emplace(window.handle, sighting_t {now_, frames_.at(now_ - baseline_margin).value_or(nullptr)});
-          }
-          if (is_new && !window.passive && window.process.matched_by.empty()) {
-            last_new_window_ = now_;
-          }
-        }
+        remember_windows(windows);
 
         auto observation = observe(windows, frame);
         track_freeze();
@@ -520,7 +674,7 @@ namespace platf::launch_reveal {
       // process can join the tracked group after its window exists.
       const process_t &process(const DWORD pid) {
         auto &[time, value] = processes_[pid];
-        if (time == policy::clock::time_point {} || policy::clock::now() - time > 2s) {
+        if (time == policy::clock::time_point {} || policy::clock::now() - time > (phase_ == phase_e::playing ? 30s : 2s)) {
           value = identify(pid);
           time = policy::clock::now();
         }
@@ -535,6 +689,11 @@ namespace platf::launch_reveal {
       policy::clock::time_point start_;
       policy::clock::time_point now_ {start_};
       policy::reveal_t reveal_;
+      phase_e phase_ {phase_e::launching};
+      policy::closing_t closing_ {start_};
+      policy::clock::time_point last_scan_ {};
+      std::optional<RECT> display_;
+      winrt::handle game_process_;
       HWND freeze_window_ {};
       std::optional<policy::clock::time_point> frozen_since_;
       policy::message_t message_ {start_};
@@ -569,6 +728,7 @@ namespace platf::launch_reveal {
   void begin(target_t target) {
     std::lock_guard lock(g_watcher_mutex);
     g_watcher.reset();
+    g_game_window = nullptr;
     {
       std::lock_guard frame_lock(g_frame_mutex);
       g_frame.reset();
@@ -587,6 +747,29 @@ namespace platf::launch_reveal {
   void end() {
     std::lock_guard lock(g_watcher_mutex);
     g_watcher.reset();
+    if (g_game_window.exchange(nullptr) && ::launch_splash::cover(g_game_launch)) {
+      BOOST_LOG(info) << "Launch reveal: hiding the screen: the application is being closed";
+    }
+  }
+
+  bool cover_if_closed() {
+    auto window = g_game_window.load();
+    if (!window) {
+      return false;
+    }
+    const auto start = policy::clock::now();
+    DWORD pid = 0;
+    // The handle of a closed window can come back for another program.
+    const bool open = GetWindowThreadProcessId(window, &pid) != 0 && pid == g_game_pid.load() && IsWindowVisible(window);
+    const auto spent = g_check_nanoseconds += std::chrono::nanoseconds(policy::clock::now() - start).count();
+    const auto checks = ++g_checks;
+    if (open || !g_game_window.compare_exchange_strong(window, nullptr)) {
+      return false;
+    }
+    const bool covered = ::launch_splash::cover(g_game_launch);
+    BOOST_LOG(info) << "Launch reveal: " << (covered ? "hiding the screen: " : "") << "the application's window closed ("
+                    << checks << " checks, " << spent / static_cast<std::int64_t>(checks) << " ns each)";
+    return covered;
   }
 
   bool frame_tap_t::prepare(ID3D11Device *device, const D3D11_TEXTURE2D_DESC &frame) {

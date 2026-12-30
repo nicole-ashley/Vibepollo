@@ -1,6 +1,6 @@
 /**
  * @file src/launch_splash.h
- * @brief The picture shown in the stream while an application starts.
+ * @brief The picture shown in the stream while an application starts, and again when it closes.
  *
  * There is one splash per application launch, shared by every client that views it.
  * Encoders draw what `current()` returns; a platform detector decides when to reveal
@@ -34,6 +34,7 @@ namespace launch_splash {
   constexpr std::chrono::milliseconds drawn_recently {500};
   // Safety net in case no detector ever decides.
   constexpr std::chrono::minutes hard_limit {3};
+  constexpr std::chrono::seconds closing_limit {20};
 
   enum class message_e {
     waiting_for_controller,
@@ -44,6 +45,7 @@ namespace launch_splash {
     needs_attention,
     taking_longer,
     not_responding,
+    closing,
   };
 
   /**
@@ -62,6 +64,7 @@ namespace launch_splash {
     std::string needs_attention {"{store} may need your attention"};
     std::string taking_longer {"This is taking longer than usual"};
     std::string not_responding {"{game} isn't responding"};
+    std::string closing {"Closing {game}…"};
     std::string press_any_button {"Press any button to show the screen"};
 
     [[nodiscard]] std::string format(message_e message, std::string_view game, std::string_view store) const;
@@ -100,6 +103,16 @@ namespace launch_splash {
     bool reveal(clock::time_point now);
 
     /**
+     * @brief Hide the screen again because the application closed.
+     * @return Whether this call did it.
+     */
+    bool cover(clock::time_point now);
+
+    [[nodiscard]] bool closing() const {
+      return closing_;
+    }
+
+    /**
      * @brief Handle a press from a client.
      * @return Whether it revealed the application.
      */
@@ -123,6 +136,8 @@ namespace launch_splash {
     std::uint64_t launch_;
     std::shared_ptr<const scene_t> scene_;
     clock::time_point start_;
+    bool closing_ {false};
+    clock::duration limit_ {hard_limit};
     std::optional<clock::time_point> first_drawn_;
     std::optional<clock::time_point> last_drawn_;
     std::optional<clock::time_point> revealed_;
@@ -146,9 +161,20 @@ namespace launch_splash {
   bool showing(std::uint64_t launch);
 
   /**
-   * @brief Remove the splash at once, for example because the application ended.
+   * @brief Hide the screen again because the application closed.
+   * @return Whether this call did it.
+   */
+  bool cover(std::uint64_t launch);
+
+  /**
+   * @brief Remove the splash at once.
    */
   void remove();
+
+  /**
+   * @brief Remove the splash because the application ended, unless it hides the screen until the stream ends too.
+   */
+  void release();
 
   std::optional<frame_t> current();
   void mark_drawn();

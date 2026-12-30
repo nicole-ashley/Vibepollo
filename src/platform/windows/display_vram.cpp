@@ -658,7 +658,7 @@ namespace platf::dxgi {
     int convert(platf::img_t &img_base, platf::converted_frame_t &converted, bool splash_allowed) {
       converted = {};
       splash_allowed = splash_allowed && display_is_upright();
-      const auto splash_frame = splash_allowed ? ::launch_splash::current() : std::nullopt;
+      auto splash_frame = splash_allowed ? ::launch_splash::current() : std::nullopt;
       if (!splash_frame && splash_visible) {
         end_splash();
       }
@@ -739,6 +739,11 @@ namespace platf::dxgi {
       auto release_encoder_mutex = util::fail_guard([&]() {
         (void) release_encoder_mutex_now();
       });
+
+      // The picture cannot change any more, so it still shows a window that is open now.
+      if (splash_allowed && platf::launch_reveal::cover_if_closed()) {
+        splash_frame = ::launch_splash::current();
+      }
 
       // An image that aliases the WGC helper's shared texture can hold a newer
       // frame than the one the capture thread claimed: the helper may publish

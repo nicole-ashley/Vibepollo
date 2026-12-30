@@ -7,6 +7,7 @@
     "needs_attention": "{store} で操作が必要な可能性があります",
     "taking_longer": "通常より時間がかかっています",
     "not_responding": "{game} が応答していません",
+    "closing": "{game} を終了しています…",
     "press_any_button": "いずれかのボタンを押すと画面を表示します"
   },
   "_common": {

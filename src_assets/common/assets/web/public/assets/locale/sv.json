@@ -7,6 +7,7 @@
     "needs_attention": "{store} kan behöva din uppmärksamhet",
     "taking_longer": "Det här tar längre tid än vanligt",
     "not_responding": "{game} svarar inte",
+    "closing": "Avslutar {game}…",
     "press_any_button": "Tryck på valfri knapp för att visa skärmen"
   },
   "_common": {

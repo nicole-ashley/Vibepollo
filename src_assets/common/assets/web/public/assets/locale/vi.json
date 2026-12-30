@@ -7,6 +7,7 @@
     "needs_attention": "{store} có thể cần bạn chú ý",
     "taking_longer": "Việc này lâu hơn bình thường",
     "not_responding": "{game} không phản hồi",
+    "closing": "Đang đóng {game}…",
     "press_any_button": "Nhấn nút bất kỳ để hiện màn hình"
   },
   "_common": {

@@ -356,6 +356,29 @@ namespace {
     EXPECT_EQ(message.shown(), message_e::taking_longer);
   }
 
+  TEST(LaunchReveal, KeepsHidingTheScreenOnceTheApplicationEnded) {
+    using result_e = closing_t::result_e;
+    const auto start = clock::now();
+    closing_t closing {start};
+    EXPECT_EQ(closing.update({.now = start, .running = true}), result_e::hide);
+    EXPECT_EQ(closing.update({.now = start + 9s, .running = true}), result_e::hide);
+    EXPECT_EQ(closing.update({.now = start + 19s}), result_e::hide);
+    // A replacement window is still loading.
+    EXPECT_EQ(closing.update({.now = start + 19s, .running = true, .full_screen_window = true}), result_e::hide);
+    EXPECT_EQ(closing.update({.now = start + 19s, .running = true}), result_e::still_running);
+  }
+
+  TEST(LaunchReveal, ShowsLaunchersAndMessagesThatStay) {
+    using result_e = closing_t::result_e;
+    const auto start = clock::now();
+    closing_t closing {start};
+    EXPECT_EQ(closing.update({.now = start, .other_window = true}), result_e::hide);
+    EXPECT_EQ(closing.update({.now = start + 500ms}), result_e::hide);
+    EXPECT_EQ(closing.update({.now = start + 1s, .other_window = true}), result_e::hide);
+    EXPECT_EQ(closing.update({.now = start + 1900ms, .other_window = true}), result_e::hide);
+    EXPECT_EQ(closing.update({.now = start + 2s, .other_window = true}), result_e::other_window);
+  }
+
   TEST(LaunchReveal, KnowsStoresByProgramOrPackage) {
     EXPECT_EQ(store_name("Steam.exe", ""), "Steam");
     EXPECT_EQ(store_name("anything.exe", "Microsoft.GamingApp_1.0.0.0_x64__8wekyb3d8bbwe"), "Xbox");

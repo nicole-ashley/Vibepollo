@@ -7,6 +7,7 @@
     "needs_attention": "{store} možná vyžaduje vaši pozornost",
     "taking_longer": "Trvá to déle než obvykle",
     "not_responding": "{game} neodpovídá",
+    "closing": "Ukončování {game}…",
     "press_any_button": "Stisknutím libovolného tlačítka zobrazíte obrazovku"
   },
   "_common": {

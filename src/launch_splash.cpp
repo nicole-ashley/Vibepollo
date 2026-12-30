@@ -54,6 +54,8 @@ namespace launch_splash {
           return taking_longer;
         case message_e::not_responding:
           return not_responding;
+        case message_e::closing:
+          return closing;
         case message_e::starting:
           break;
       }
@@ -81,12 +83,26 @@ namespace launch_splash {
     return true;
   }
 
+  bool splash_t::cover(const clock::time_point now) {
+    if (showing(now)) {
+      return false;
+    }
+    closing_ = true;
+    limit_ = closing_limit;
+    start_ = now;
+    first_drawn_.reset();
+    last_drawn_.reset();
+    revealed_.reset();
+    message_ = message_e::closing;
+    return true;
+  }
+
   bool splash_t::press(const clock::time_point now) {
     return first_drawn_ && now - *first_drawn_ >= press_grace && holds_input(now) && reveal(now);
   }
 
   std::optional<frame_t> splash_t::frame(const clock::time_point now) const {
-    const auto revealed = revealed_.value_or(start_ + hard_limit);
+    const auto revealed = revealed_.value_or(start_ + limit_);
     if (now - revealed >= fade_time) {
       return std::nullopt;
     }
@@ -113,7 +129,7 @@ namespace launch_splash {
   }
 
   bool splash_t::showing(const clock::time_point now) const {
-    return !revealed_ && now - start_ < hard_limit;
+    return !revealed_ && now - start_ < limit_;
   }
 
   bool splash_t::holds_input(const clock::time_point now) const {
@@ -146,9 +162,21 @@ namespace launch_splash {
     return g_splash && launch == g_launch && g_splash->showing(clock::now());
   }
 
+  bool cover(const std::uint64_t launch) {
+    std::lock_guard lock(g_mutex);
+    return g_splash && launch == g_launch && g_splash->cover(clock::now());
+  }
+
   void remove() {
     std::lock_guard lock(g_mutex);
     g_splash.reset();
+  }
+
+  void release() {
+    std::lock_guard lock(g_mutex);
+    if (g_splash && !(g_splash->closing() && g_splash->showing(clock::now()))) {
+      g_splash.reset();
+    }
   }
 
   std::optional<frame_t> current() {

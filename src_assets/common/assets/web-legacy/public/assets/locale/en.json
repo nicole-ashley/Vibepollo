@@ -74,7 +74,7 @@
   },
   "apps": {
     "launch_splash": "Launch splash",
-    "launch_splash_desc": "What the stream shows while this application starts, until it displays its own picture. Pressing any button shows the screen immediately.",
+    "launch_splash_desc": "What the stream shows while this application starts, until it displays its own picture, and when it closes. Pressing any button shows the screen immediately.",
     "launch_splash_auto": "Automatic",
     "launch_splash_image": "Custom image",
     "launch_splash_plain": "Plain background",
@@ -429,7 +429,7 @@
   },
   "config": {
     "launch_splash": "Launch splash",
-    "launch_splash_desc": "Cover the stream with the application's artwork while it starts, instead of showing the desktop and launchers. Each application can change this in its own settings.",
+    "launch_splash_desc": "Cover the stream with the application's artwork while it starts and after it closes, instead of showing the desktop and launchers. Each application can change this in its own settings.",
     "launch_splash_image": "Splash image",
     "launch_splash_image_desc": "Full path of an image file on the host, for applications that have no artwork.",
     "launch_splash_image_always": "Use the splash image for every application",

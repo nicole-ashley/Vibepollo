@@ -285,6 +285,40 @@ namespace platf::launch_reveal::policy {
    */
   std::string_view store_name(std::string_view file_name, std::string_view package_full_name);
 
+  // An application that runs on without a window may need the screen.
+  constexpr std::chrono::seconds windowless_limit {10};
+  // Launchers and messages have to stay for this long to be shown.
+  constexpr std::chrono::seconds other_window_delay {1};
+
+  /**
+   * @brief Whether to show the screen again after the application's window closed.
+   */
+  class closing_t {
+  public:
+    struct observation_t {
+      clock::time_point now;
+      bool running {false};  // The program that owned the closed window.
+      bool full_screen_window {false};
+      // A launcher, a message box or a crash report.
+      bool other_window {false};
+    };
+
+    enum class result_e {
+      hide,
+      other_window,
+      still_running,
+    };
+
+    explicit closing_t(const clock::time_point start):
+        start_(start) {}
+
+    result_e update(const observation_t &observation);
+
+  private:
+    clock::time_point start_;
+    std::optional<clock::time_point> other_window_since_;
+  };
+
   struct anti_cheat_t {
     const wchar_t *program;
     std::string_view name;

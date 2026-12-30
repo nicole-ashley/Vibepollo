@@ -37,7 +37,7 @@ namespace launch_splash {
 
   texts_t load_texts(const std::filesystem::path &locale_directory, const std::string &locale) {
     texts_t texts;
-    const std::array<std::pair<const char *, std::string *>, 8> entries {{
+    const std::array<std::pair<const char *, std::string *>, 9> entries {{
       {"waiting_for_controller", &texts.waiting_for_controller},
       {"starting", &texts.starting},
       {"waiting_for_store", &texts.waiting_for_store},
@@ -45,6 +45,7 @@ namespace launch_splash {
       {"needs_attention", &texts.needs_attention},
       {"taking_longer", &texts.taking_longer},
       {"not_responding", &texts.not_responding},
+      {"closing", &texts.closing},
       {"press_any_button", &texts.press_any_button},
     }};
     // The language comes from the configuration file, so it must not become a path.

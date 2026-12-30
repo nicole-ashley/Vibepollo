@@ -7,6 +7,7 @@
     "needs_attention": "{store} potrebbe richiedere la tua attenzione",
     "taking_longer": "Ci vuole più tempo del solito",
     "not_responding": "{game} non risponde",
+    "closing": "Chiusura di {game}…",
     "press_any_button": "Premi un pulsante per mostrare lo schermo"
   },
   "_common": {

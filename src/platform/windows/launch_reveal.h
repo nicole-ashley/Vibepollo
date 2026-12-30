@@ -1,6 +1,6 @@
 /**
  * @file src/platform/windows/launch_reveal.h
- * @brief Watches a launch behind its splash and decides when to reveal the application.
+ * @brief Watches an application: when to reveal it after its launch, and when to hide the desktop as it closes.
  */
 #pragma once
 
@@ -35,9 +35,18 @@ namespace platf::launch_reveal {
   void begin(target_t target);
 
   /**
-   * @brief Stop watching, for example because the application ended.
+   * @brief Stop watching because the application ends. Hides the screen if it was still open.
    */
   void end();
+
+  /**
+   * @brief Hide the screen if the full-screen window of the running application is gone.
+   *
+   * Encoders call this for every captured picture, once its pixels can no longer change. Windows hides a
+   * window before it draws what was behind, so no picture of the desktop gets through.
+   * @return Whether this call hid the screen.
+   */
+  bool cover_if_closed();
 
   /**
    * @brief Copies captured frames to the watcher at a low rate while a launch is watched.

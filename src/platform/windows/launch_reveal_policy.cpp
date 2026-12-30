@@ -285,6 +285,20 @@ namespace platf::launch_reveal::policy {
     return true;
   }
 
+  closing_t::result_e closing_t::update(const observation_t &observation) {
+    if (!observation.other_window) {
+      other_window_since_.reset();
+    } else if (!other_window_since_) {
+      other_window_since_ = observation.now;
+    } else if (observation.now - *other_window_since_ >= other_window_delay) {
+      return result_e::other_window;
+    }
+    if (observation.running && !observation.full_screen_window && observation.now - start_ >= windowless_limit) {
+      return result_e::still_running;
+    }
+    return result_e::hide;
+  }
+
   std::string_view store_name(const std::string_view file_name, const std::string_view package_full_name) {
     constexpr std::array<std::pair<std::string_view, std::string_view>, 3> packages {{
       {"Microsoft.GamingApp", "Xbox"},

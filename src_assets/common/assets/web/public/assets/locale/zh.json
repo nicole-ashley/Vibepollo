@@ -7,6 +7,7 @@
     "needs_attention": "{store} 可能需要您处理",
     "taking_longer": "用时比平常更长",
     "not_responding": "{game} 没有响应",
+    "closing": "正在关闭 {game}…",
     "press_any_button": "按任意按钮显示屏幕"
   },
   "_common": {

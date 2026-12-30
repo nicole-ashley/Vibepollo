@@ -2435,6 +2435,7 @@ namespace proc {
 #ifdef _WIN32
   void proc_t::show_launch_splash() {
     _launch_splash = 0;
+    launch_splash::remove();
     const bool launches_something = !_app.playnite_id.empty() || !_app.cmd.empty() || !_app.detached.empty();
     if (!launches_something || platf::dxgi::is_secure_desktop_active()) {
       return;
@@ -3279,7 +3280,7 @@ namespace proc {
     _app_focus.reset();
 #ifdef _WIN32
     platf::launch_reveal::end();
-    launch_splash::remove();
+    launch_splash::release();
 #endif
 
     // Mark termination before process teardown so a concurrent final audio
