@@ -969,7 +969,7 @@ namespace platf::dxgi {
         truehdr_live_readback_request.reset();
       }
 #endif
-      ID3D11ShaderResourceView *encode_input = encode_input_res->get();
+      ID3D11ShaderResourceView *encode_input = *encode_input_res;
       if (splash_frame) {
         if (splash_renderer.remember(device.get(), device_ctx.get(), encode_input)) {
           splash_input = {encode_input_sdr_to_pq, encode_input_truehdr_peak_expand};
