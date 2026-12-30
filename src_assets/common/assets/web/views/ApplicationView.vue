@@ -3648,7 +3648,7 @@ onBeforeUnmount(() => {
           <h2 id="launch-splash-heading">{{ t('apps.launch_splash') }}</h2>
           <p>{{ t('apps.launch_splash_desc') }}</p>
         </div>
-        <div class="editor-group">
+        <div class="vs-settings-group">
           <SettingRow :label="t('apps.launch_splash')" control-id="app-launch-splash">
             <select id="app-launch-splash" v-model="form.launchSplash" class="vs-select">
               <option v-for="value in launchSplashModes" :key="value" :value="value">
