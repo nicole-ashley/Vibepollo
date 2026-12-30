@@ -173,9 +173,35 @@ namespace {
     const auto start = clock::now();
     message_t message {start};
     EXPECT_FALSE(message.update({.now = start + 1s, .store_idle_since = start + 1s}));
-    EXPECT_FALSE(message.update({.now = start + 2s, .store_idle_since = {}}));
-    EXPECT_FALSE(message.update({.now = start + 9s, .store_idle_since = {}}));
+    EXPECT_FALSE(message.update({.now = start + 2s}));
+    EXPECT_FALSE(message.update({.now = start + 9s}));
     EXPECT_EQ(message.shown(), message_e::starting);
+  }
+
+  TEST(LaunchReveal, OnlyALongUnbrokenFreezeIsReported) {
+    const auto start = clock::now();
+    message_t message {start};
+    activity_t activity;
+    activity.game_window = true;
+    const auto at = [&](const clock::duration time) {
+      activity.now = start + time;
+      return message.update(activity);
+    };
+    at(0s);
+    EXPECT_TRUE(at(2s));
+    activity.frozen_since = start + 3s;
+    EXPECT_FALSE(at(17s));
+    // A short recovery starts the count again.
+    activity.frozen_since = start + 18s;
+    EXPECT_FALSE(at(29s));
+    EXPECT_EQ(message.shown(), message_e::loading);
+    EXPECT_FALSE(at(33s));
+    EXPECT_TRUE(at(35s));
+    EXPECT_EQ(message.shown(), message_e::not_responding);
+    activity.frozen_since.reset();
+    EXPECT_FALSE(at(36s));
+    EXPECT_TRUE(at(38s));
+    EXPECT_EQ(message.shown(), message_e::taking_longer);
   }
 
   TEST(LaunchReveal, KnowsStoresByProgramOrPackage) {

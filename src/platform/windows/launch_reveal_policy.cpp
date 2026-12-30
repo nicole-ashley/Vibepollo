@@ -230,7 +230,9 @@ namespace platf::launch_reveal::policy {
 
   bool message_t::update(const activity_t &activity) {
     auto next = message_e::starting;
-    if (!activity.game_window && activity.store_idle_since && activity.now - *activity.store_idle_since >= attention_delay) {
+    if (activity.frozen_since && activity.now - *activity.frozen_since >= not_responding_delay) {
+      next = message_e::not_responding;
+    } else if (!activity.game_window && activity.store_idle_since && activity.now - *activity.store_idle_since >= attention_delay) {
       next = message_e::needs_attention;
     } else if (activity.now - start_ >= taking_longer_delay) {
       next = message_e::taking_longer;
@@ -264,6 +266,8 @@ namespace platf::launch_reveal::policy {
         return std::string(store) + " may need your attention." + hint;
       case message_e::taking_longer:
         return "This is taking longer than usual." + hint;
+      case message_e::not_responding:
+        return game_name + " isn't responding." + hint;
     }
     return {};
   }

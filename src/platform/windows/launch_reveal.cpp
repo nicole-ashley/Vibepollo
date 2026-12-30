@@ -314,6 +314,7 @@ namespace platf::launch_reveal {
         }
 
         const auto observation = observe(windows, frame);
+        track_freeze();
         update_message(windows, observation.window_present);
         const auto changed_state = [&](const policy::reveal_t &reveal, policy::state_e &previous, const char *label) {
           if (reveal.state() != previous) {
@@ -329,6 +330,21 @@ namespace platf::launch_reveal {
         if (frame && now_ - last_filmstrip_ >= filmstrip_interval) {
           last_filmstrip_ = now_;
           add_row("filmstrip", observation.detail ? std::format("changed {}, detail {}", percent(observation.changed), percent(observation.detail)) : "", frame);
+        }
+      }
+
+      void track_freeze() {
+        if (game_window_) {
+          freeze_window_ = game_window_;
+        }
+        // Keep asking about the last game window: Windows can swap a frozen one for a stand-in.
+        const bool frozen = freeze_window_ && IsWindow(freeze_window_) && IsHungAppWindow(freeze_window_);
+        if (frozen && !frozen_since_) {
+          frozen_since_ = now_;
+          event("freeze", "the game window stopped responding");
+        } else if (!frozen && frozen_since_) {
+          event("freeze", std::format("the game window {} after {:.1f}s", IsWindow(freeze_window_) ? "responds again" : "closed", std::chrono::duration<double>(now_ - *frozen_since_).count()));
+          frozen_since_.reset();
         }
       }
 
@@ -351,7 +367,8 @@ namespace platf::launch_reveal {
         }
         policy::activity_t activity;
         activity.now = now_;
-        activity.game_window = game_window;
+        activity.game_window = game_window || frozen_since_;
+        activity.frozen_since = frozen_since_;
         if (store_since_) {
           activity.store_idle_since = std::max(*store_since_, last_new_window_);
         }
@@ -547,7 +564,8 @@ namespace platf::launch_reveal {
           window.window_class = window_class(handle);
           window.pid = content_process(handle, window.window_class);
           const auto style = GetWindowLongPtrW(handle, GWL_EXSTYLE);
-          window.passive = (style & (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)) != 0 || window.window_class == "Progman" || window.window_class == "WorkerW";
+          // "Ghost" is the stand-in that Windows shows over a frozen window.
+          window.passive = (style & (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)) != 0 || window.window_class == "Progman" || window.window_class == "WorkerW" || window.window_class == "Ghost";
           window.process = context.self->process(window.pid);
           context.windows.push_back(std::move(window));
           return TRUE;
@@ -663,6 +681,8 @@ namespace platf::launch_reveal {
       policy::reveal_t full_screen_;
       policy::state_e any_window_state_ {policy::state_e::no_window};
       policy::state_e full_screen_state_ {policy::state_e::no_window};
+      HWND freeze_window_ {};
+      std::optional<policy::clock::time_point> frozen_since_;
       policy::message_t message_ {start_};
       std::string store_;
       std::optional<policy::clock::time_point> store_since_;

@@ -199,11 +199,15 @@ namespace platf::launch_reveal::policy {
     loading,
     needs_attention,
     taking_longer,
+    not_responding,
   };
 
   // A store that shows its window for this long without anything opening may want a click.
   constexpr std::chrono::seconds attention_delay {10};
   constexpr std::chrono::seconds taking_longer_delay {30};
+  // Games often freeze for a moment while loading. This is on top of the 5 seconds
+  // that Windows waits before it calls a window unresponsive.
+  constexpr std::chrono::seconds not_responding_delay {15};
   // Short steps must not flicker past.
   constexpr std::chrono::milliseconds message_settle_time {1500};
 
@@ -212,7 +216,9 @@ namespace platf::launch_reveal::policy {
     bool game_window {false};
     // When the store's window came to the front or a new window last opened, whichever is later.
     // Absent while no store window is in front.
-    std::optional<clock::time_point> store_idle_since;
+    std::optional<clock::time_point> store_idle_since {};
+    // Absent while the game's window responds.
+    std::optional<clock::time_point> frozen_since {};
   };
 
   /**
