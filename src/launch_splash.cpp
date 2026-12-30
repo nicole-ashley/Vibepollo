@@ -19,6 +19,12 @@ namespace launch_splash {
       return std::clamp(std::chrono::duration<float>(elapsed) / std::chrono::duration<float>(total), 0.0f, 1.0f);
     }
 
+    // Fast at first, then settles gently.
+    float ease_out_cubic(const float progress) {
+      const float left = 1.0f - progress;
+      return 1.0f - left * left * left;
+    }
+
     std::string replaced(std::string text, const std::string_view name, const std::string_view value) {
       for (auto at = text.find(name); at != std::string::npos; at = text.find(name, at + value.size())) {
         text.replace(at, name.size(), value);
@@ -91,8 +97,8 @@ namespace launch_splash {
     if (offers_reveal(message_)) {
       frame.hint = scene_->texts.press_any_button;
     }
-    frame.brightness = first_drawn_ ? progress(now - *first_drawn_, fade_in_time) : 0.0f;
-    frame.opacity = 1.0f - progress(now - revealed, fade_time);
+    frame.brightness = first_drawn_ ? ease_out_cubic(progress(now - *first_drawn_, fade_in_time)) : 0.0f;
+    frame.opacity = 1.0f - ease_out_cubic(progress(now - revealed, fade_time));
     frame.spinner_opacity = progress(now - start_ - spinner_delay, spinner_fade_time);
     const auto elapsed = std::max(now - start_, clock::duration::zero());
     frame.spinner_turn = std::chrono::duration<float>(elapsed % spinner_turn_time) / std::chrono::duration<float>(spinner_turn_time);

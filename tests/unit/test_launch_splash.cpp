@@ -34,7 +34,7 @@ namespace {
     EXPECT_FLOAT_EQ(splash.frame(start + 10s)->opacity, 1.0f);
     EXPECT_TRUE(splash.reveal(start + 10s));
     EXPECT_FALSE(splash.reveal(start + 11s));
-    EXPECT_NEAR(splash.frame(start + 10s + fade_time / 2)->opacity, 0.5f, 0.01f);
+    EXPECT_NEAR(splash.frame(start + 10s + fade_time / 2)->opacity, 0.125f, 0.01f);
     EXPECT_FALSE(splash.frame(start + 10s + fade_time));
   }
 
@@ -44,7 +44,7 @@ namespace {
     EXPECT_FLOAT_EQ(splash.frame(start + 10s)->brightness, 0.0f);
     splash.mark_drawn(start + 10s);
     splash.mark_drawn(start + 10s + fade_in_time / 2);
-    EXPECT_NEAR(splash.frame(start + 10s + fade_in_time / 2)->brightness, 0.5f, 0.01f);
+    EXPECT_NEAR(splash.frame(start + 10s + fade_in_time / 2)->brightness, 0.875f, 0.01f);
     EXPECT_FLOAT_EQ(splash.frame(start + 10s + fade_in_time)->brightness, 1.0f);
     EXPECT_FLOAT_EQ(splash.frame(start + 10s)->opacity, 1.0f);
   }
