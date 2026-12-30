@@ -323,7 +323,7 @@ namespace platf::launch_splash_renderer {
   }
 
   ID3D11ShaderResourceView *renderer_t::draw(ID3D11Device *device, ID3D11DeviceContext *context, ID3DBlob *vertex_shader, ID3DBlob *pixel_shader, const ::launch_splash::frame_t &frame, ID3D11ShaderResourceView *captured, const surface_t &surface, const float white) {
-    if (failed_) {
+    if (failed_ || !vertex_shader || !pixel_shader) {
       return nullptr;
     }
     if (surface.width == 0 || surface.height == 0 || !prepare(device, vertex_shader, pixel_shader, frame, surface)) {

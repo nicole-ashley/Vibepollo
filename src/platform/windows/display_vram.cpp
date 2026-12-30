@@ -3444,8 +3444,9 @@ namespace platf::dxgi {
     compile_pixel_shader_helper(cursor_ps);
     compile_pixel_shader_helper(cursor_ps_normalize_white);
     compile_vertex_shader_helper(cursor_vs);
-    compile_pixel_shader_helper(launch_splash_ps);
-    compile_vertex_shader_helper(launch_splash_vs);
+    // Streams work without these: the splash is just not drawn.
+    launch_splash_ps_hlsl = compile_pixel_shader(SUNSHINE_SHADERS_DIR "/launch_splash_ps.hlsl");
+    launch_splash_vs_hlsl = compile_vertex_shader(SUNSHINE_SHADERS_DIR "/launch_splash_vs.hlsl");
 
     BOOST_LOG(info) << "Compiled shaders"sv;
 
