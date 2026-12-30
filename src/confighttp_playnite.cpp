@@ -44,7 +44,7 @@
   #include "src/platform/windows/ipc/misc_utils.h"
   #include "src/platform/windows/playnite_integration.h"
   #include "src/platform/windows/playnite_plugin_migration.h"
-  #include "src/platform/windows/playnite_sync_policy.h"
+  #include "src/platform/windows/playnite_sync.h"
   #include "state_storage.h"
   #include "uuid.h"
 
@@ -145,7 +145,7 @@ namespace confighttp {
       if (id.empty()) {
         return;
       }
-      auto background = platf::playnite::get_background_for_playnite_game(id);
+      auto background = platf::playnite::sync::background_file(id, platf::playnite::get_background_for_playnite_game(id), platf::appdata() / "covers");
       if (!background && saved_apps.is_array()) {
         for (const auto &app : saved_apps) {
           if (app.is_object() && app.contains(key) && app[key].is_string() && app.contains("playnite-id") && app["playnite-id"] == id) {

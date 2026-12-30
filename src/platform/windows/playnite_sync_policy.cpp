@@ -3,6 +3,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
+#include <format>
+#include <functional>
 #include <iomanip>
 #include <sstream>
 #include <utility>
@@ -368,6 +371,14 @@ namespace platf::playnite::sync::policy {
     } else {
       app["playnite-icon-path"] = resolved_icon_path;
     }
+  }
+
+  std::filesystem::path background_cache_path(std::string_view game_id, std::string_view background, const std::filesystem::path &covers_root) {
+    if (game_id.empty() || !(background.starts_with("https://") || background.starts_with("http://"))) {
+      return {};
+    }
+    // Another address gets another file, so a changed background is downloaded again.
+    return covers_root / std::format("playnite_background_{}_{:016x}", game_id, static_cast<std::uint64_t>(std::hash<std::string_view> {}(background)));
   }
 
   void apply_background_path(nlohmann::json &app, const std::optional<std::string> &background_path) {

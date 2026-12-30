@@ -125,6 +125,16 @@ TEST(PlayniteSync_MetadataPolicy, KeepsBackgroundUntilPlayniteReportsAnother) {
   EXPECT_FALSE(app.contains("playnite-background-path"));
 }
 
+TEST(PlayniteSync_MetadataPolicy, OnlyWebBackgroundsAreCached) {
+  const std::filesystem::path covers {"covers"};
+  EXPECT_TRUE(background_cache_path("id", "C:/library/files/background.jpg", covers).empty());
+  EXPECT_TRUE(background_cache_path("id", "file:///C:/background.jpg", covers).empty());
+  const auto first = background_cache_path("id", "https://example.com/a.jpg", covers);
+  EXPECT_EQ(first.parent_path(), covers);
+  EXPECT_EQ(first, background_cache_path("id", "https://example.com/a.jpg", covers));
+  EXPECT_NE(first, background_cache_path("id", "https://example.com/b.jpg", covers));
+}
+
 TEST(PlayniteSync_ArtPolicy, ReconvertOnlyWhenCacheDoesNotDescribeSource) {
   EXPECT_FALSE(should_reconvert_playnite_image(true, "cover-a|12|100", "cover-a|12|100"));
   EXPECT_TRUE(should_reconvert_playnite_image(false, "cover-a|12|100", "cover-a|12|100"));

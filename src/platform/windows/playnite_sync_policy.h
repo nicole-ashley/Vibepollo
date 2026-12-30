@@ -10,6 +10,7 @@
 #include "src/platform/windows/playnite_protocol.h"
 
 #include <ctime>
+#include <filesystem>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
@@ -51,6 +52,11 @@ namespace platf::playnite::sync {
   bool should_reconvert_playnite_image(bool destination_exists, std::string_view recorded_source_signature, std::string_view source_signature);
   void apply_box_art_path(nlohmann::json &app, std::string_view converted_image_path);
   void apply_icon_path(nlohmann::json &app, std::string_view resolved_icon_path);
+
+  /**
+   * @brief Where a background from the web is kept, or an empty path when `background` is not a web address.
+   */
+  std::filesystem::path background_cache_path(std::string_view game_id, std::string_view background, const std::filesystem::path &covers_root);
 
   /**
    * @brief Remember the game's background picture. Keeps the old one when the plugin did not say.
