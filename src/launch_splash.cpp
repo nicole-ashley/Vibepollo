@@ -88,6 +88,7 @@ namespace launch_splash {
     if (offers_reveal(message_)) {
       frame.hint = scene_->texts.press_any_button;
     }
+    frame.brightness = first_drawn_ ? progress(now - *first_drawn_, fade_in_time) : 0.0f;
     frame.opacity = 1.0f - progress(now - revealed, fade_time);
     frame.spinner_opacity = progress(now - start_ - spinner_delay, spinner_fade_time);
     const auto elapsed = std::max(now - start_, clock::duration::zero());

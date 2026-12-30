@@ -15,7 +15,7 @@ cbuffer launch_splash_cbuffer : register(b2) {
     float message_top;      // Share of the height.
     float message_bottom;
     float white;            // scRGB value of white, or 0 for sRGB output.
-    float padding;
+    float brightness;       // 0 is black.
 };
 
 #include "include/base_vs_types.hlsl"
@@ -43,6 +43,7 @@ float4 main_ps(vertex_t input) : SV_Target
     float row = (uv.y - message_top) / (message_bottom - message_top);
     float text = row > 0 && row < 1 ? message.SampleLevel(def_sampler, float2(uv.x, row), 0) : 0;
     splash = lerp(splash, text_color.rgb, max(text, spinner(uv * size)));
+    splash *= brightness;
     if (white > 0) {
         splash = RemoveSRGBCurve(splash) * white;
     }

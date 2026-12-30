@@ -40,7 +40,7 @@ namespace platf::launch_splash_renderer {
       float message_top;
       float message_bottom;
       float white;
-      float padding;
+      float brightness;
     };
 
     static_assert(sizeof(constants_t) % 16 == 0);
@@ -255,14 +255,12 @@ namespace platf::launch_splash_renderer {
     const auto height = static_cast<int>(output_surface_.height);
     // Room for the message and the hint below it.
     const int top = std::clamp(static_cast<int>(height * (canvas_->message_y - 0.045)), 0, height - 1);
-    const int bottom = std::clamp(static_cast<int>(height * (canvas_->message_y + 0.06)), top + 1, height);
+    const int bottom = std::clamp(static_cast<int>(height * (canvas_->message_y + 0.08)), top + 1, height);
     const double center = height * canvas_->message_y - top;
-    std::vector<line_t> lines;
-    if (frame.hint.empty()) {
-      lines.push_back({frame.message, center, height * message_size, false, 0.88f});
-    } else {
-      lines.push_back({frame.message, center - height * 0.012, height * message_size, false, 0.88f});
-      lines.push_back({frame.hint, center + height * 0.026, height * hint_size, false, 0.67f});
+    // The message stays in place when a hint appears.
+    std::vector<line_t> lines {{frame.message, center, height * message_size, false, 0.88f}};
+    if (!frame.hint.empty()) {
+      lines.push_back({frame.hint, center + height * 0.045, height * hint_size, false, 0.67f});
     }
     const img::CoInitGuard com;
     const auto imaging = make_imaging_factory();
@@ -346,7 +344,7 @@ namespace platf::launch_splash_renderer {
       .message_top = static_cast<float>(message_top_),
       .message_bottom = static_cast<float>(message_bottom_),
       .white = surface.format == DXGI_FORMAT_R16G16B16A16_FLOAT ? white : 0.0f,
-      .padding = 0.0f,
+      .brightness = frame.brightness,
     };
     context->UpdateSubresource(constants_.get(), 0, nullptr, &constants, 0, 0);
 

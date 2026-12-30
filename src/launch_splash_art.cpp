@@ -329,9 +329,9 @@ namespace launch_splash::art {
     const auto artwork = premultiplied(image);
     if (kind == kind_e::background) {
       draw(canvas.picture, filled(artwork, width, height), 0, 0);
-      shade_bottom(canvas.picture, 0.60, source.chosen_by_user ? 0.65f : 0.80f);
+      shade_bottom(canvas.picture, 0.52, source.chosen_by_user ? 0.65f : 0.80f);
       if (!source.chosen_by_user) {
-        canvas.name_y = 0.77;
+        canvas.name_y = 0.72;
       }
       return canvas;
     }
@@ -345,8 +345,8 @@ namespace launch_splash::art {
       const double scale = std::min(height * 0.60 / image.height, width * 0.60 / image.width);
       const int w = std::max(1, static_cast<int>(std::lround(image.width * scale)));
       const int h = std::max(1, static_cast<int>(std::lround(image.height * scale)));
-      draw(canvas.picture, resized(artwork, 0, 0, image.width, image.height, w, h), (width - w) / 2, static_cast<int>(height * 0.43) - h / 2);
-      canvas.spinner_y = 0.83;
+      draw(canvas.picture, resized(artwork, 0, 0, image.width, image.height, w, h), (width - w) / 2, static_cast<int>(height * 0.40) - h / 2);
+      canvas.spinner_y = 0.785;
       return canvas;
     }
 

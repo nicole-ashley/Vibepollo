@@ -53,8 +53,8 @@ namespace launch_splash::art {
     image_t picture;  // Opaque.
     std::optional<double> name_y;  // Centre of the name, or nothing to leave it out.
     double name_height {0.05};
-    double message_y {0.93};
-    double spinner_y {0.86};
+    double message_y {0.885};
+    double spinner_y {0.81};
     double spinner_radius {0.022};
     bool dark_text {false};
   };

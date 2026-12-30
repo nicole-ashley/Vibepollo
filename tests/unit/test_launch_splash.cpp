@@ -38,6 +38,17 @@ namespace {
     EXPECT_FALSE(splash.frame(start + 10s + fade_time));
   }
 
+  TEST(LaunchSplash, FadesInFromBlackOnceAClientSeesIt) {
+    const auto start = clock::now();
+    splash_t splash {1, {}, start};
+    EXPECT_FLOAT_EQ(splash.frame(start + 10s)->brightness, 0.0f);
+    splash.mark_drawn(start + 10s);
+    splash.mark_drawn(start + 10s + fade_in_time / 2);
+    EXPECT_NEAR(splash.frame(start + 10s + fade_in_time / 2)->brightness, 0.5f, 0.01f);
+    EXPECT_FLOAT_EQ(splash.frame(start + 10s + fade_in_time)->brightness, 1.0f);
+    EXPECT_FLOAT_EQ(splash.frame(start + 10s)->opacity, 1.0f);
+  }
+
   TEST(LaunchSplash, AlwaysEndsEvenWithoutADetector) {
     const auto start = clock::now();
     auto splash = drawn_splash(start);

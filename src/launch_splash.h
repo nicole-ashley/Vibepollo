@@ -21,6 +21,7 @@
 namespace launch_splash {
   using clock = std::chrono::steady_clock;
 
+  constexpr std::chrono::milliseconds fade_in_time {600};
   constexpr std::chrono::milliseconds fade_time {300};
   // Fast launches should not flash a spinner.
   constexpr std::chrono::seconds spinner_delay {1};
@@ -76,6 +77,7 @@ namespace launch_splash {
     std::shared_ptr<const scene_t> scene;
     std::string message;
     std::string hint;  // Empty unless a press would help.
+    float brightness {1.0f};  // Rises from black when the splash is first seen.
     float opacity {1.0f};
     float spinner_opacity {0.0f};
     float spinner_turn {0.0f};  // 0 to 1.
