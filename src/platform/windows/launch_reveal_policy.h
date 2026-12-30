@@ -291,8 +291,10 @@ namespace platf::launch_reveal::policy {
    */
   std::string_view store_name(std::string_view file_name, std::string_view package_full_name);
 
+  // Some games take 20 seconds to end after their window has closed.
+  constexpr std::chrono::seconds slow_close_delay {10};
   // An application that runs on without a window may need the screen.
-  constexpr std::chrono::seconds windowless_limit {10};
+  constexpr std::chrono::seconds windowless_limit {60};
   // Launchers and messages have to stay for this long to be shown.
   constexpr std::chrono::seconds other_window_delay {1};
 
@@ -311,8 +313,10 @@ namespace platf::launch_reveal::policy {
 
     enum class result_e {
       hide,
+      slow,  // Keep hiding the screen, and say how to see it.
       other_window,
       still_running,
+      ended,
     };
 
     explicit closing_t(const clock::time_point start):
@@ -323,6 +327,7 @@ namespace platf::launch_reveal::policy {
   private:
     clock::time_point start_;
     std::optional<clock::time_point> other_window_since_;
+    std::optional<clock::time_point> ended_;
   };
 
   struct anti_cheat_t {

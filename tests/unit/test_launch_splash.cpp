@@ -68,7 +68,13 @@ namespace {
     EXPECT_EQ(first->message, "Closing Game…");
     splash.mark_drawn(start + 60s);
     EXPECT_FLOAT_EQ(splash.frame(start + 61s)->brightness, 1.0f);
-    EXPECT_FALSE(splash.frame(start + 60s + closing_limit + fade_time));
+    EXPECT_TRUE(splash.showing(start + 60s + closing_limit));
+    EXPECT_FALSE(splash.frame(start + 60s + closing_hard_limit + fade_time));
+    // The stream should end soon after the application.
+    auto ended = splash;
+    ended.end(start + 90s);
+    EXPECT_TRUE(ended.showing(start + 89s + closing_limit));
+    EXPECT_FALSE(ended.showing(start + 90s + closing_limit));
     splash.mark_drawn(start + 62s);
     EXPECT_TRUE(splash.press(start + 62s));
     EXPECT_FALSE(splash.frame(start + 63s));

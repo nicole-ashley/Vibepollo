@@ -313,10 +313,17 @@ namespace platf::launch_reveal::policy {
     } else if (observation.now - *other_window_since_ >= other_window_delay) {
       return result_e::other_window;
     }
-    if (observation.running && !observation.full_screen_window && observation.now - start_ >= windowless_limit) {
-      return result_e::still_running;
+    if (observation.running || observation.full_screen_window) {
+      ended_.reset();
+    } else if (!ended_) {
+      ended_ = observation.now;
+    } else if (observation.now - *ended_ >= launch_splash::closing_limit) {
+      return result_e::ended;
     }
-    return result_e::hide;
+    if (!observation.running || observation.full_screen_window || observation.now - start_ < slow_close_delay) {
+      return result_e::hide;
+    }
+    return observation.now - start_ < windowless_limit ? result_e::slow : result_e::still_running;
   }
 
   std::string_view store_name(const std::string_view file_name, const std::string_view package_full_name) {

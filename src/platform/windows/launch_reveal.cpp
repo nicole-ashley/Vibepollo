@@ -358,17 +358,19 @@ namespace platf::launch_reveal {
           }
           return !window.process.matched_by.empty() && window.area.size() < policy::fullscreen_coverage && (window.window_class == "#32770" || window.area.size() >= policy::minimum_window_coverage);
         });
-        if (closing.full_screen_window) {
-          ::launch_splash::set_message(target_.launch, policy::message_e::loading);
-        }
         if (reveal_.update(observation) == policy::reveal_t::result_e::reveal) {
           return finish("the application has opened another window");
         }
-        switch (closing_.update(closing)) {
+        const auto result = closing_.update(closing);
+        const auto message = result == policy::closing_t::result_e::slow ? policy::message_e::taking_longer : policy::message_e::closing;
+        ::launch_splash::set_message(target_.launch, closing.full_screen_window ? policy::message_e::loading : message);
+        switch (result) {
           case policy::closing_t::result_e::other_window:
             return finish("a launcher or message is open");
           case policy::closing_t::result_e::still_running:
             return finish("the application runs on without a window");
+          case policy::closing_t::result_e::ended:
+            return finish("the stream goes on after the application ended");
           default:
             return false;
         }

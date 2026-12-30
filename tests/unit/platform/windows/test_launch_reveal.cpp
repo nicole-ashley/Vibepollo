@@ -362,10 +362,15 @@ namespace {
     closing_t closing {start};
     EXPECT_EQ(closing.update({.now = start, .running = true}), result_e::hide);
     EXPECT_EQ(closing.update({.now = start + 9s, .running = true}), result_e::hide);
-    EXPECT_EQ(closing.update({.now = start + 19s}), result_e::hide);
+    // Slow to end.
+    EXPECT_EQ(closing.update({.now = start + 10s, .running = true}), result_e::slow);
+    EXPECT_EQ(closing.update({.now = start + 40s, .running = true}), result_e::slow);
+    EXPECT_EQ(closing.update({.now = start + 41s}), result_e::hide);
+    EXPECT_EQ(closing.update({.now = start + 60s}), result_e::hide);
+    EXPECT_EQ(closing.update({.now = start + 61s}), result_e::ended);
     // A replacement window is still loading.
-    EXPECT_EQ(closing.update({.now = start + 19s, .running = true, .full_screen_window = true}), result_e::hide);
-    EXPECT_EQ(closing.update({.now = start + 19s, .running = true}), result_e::still_running);
+    EXPECT_EQ(closing.update({.now = start + 61s, .running = true, .full_screen_window = true}), result_e::hide);
+    EXPECT_EQ(closing.update({.now = start + 61s, .running = true}), result_e::still_running);
   }
 
   TEST(LaunchReveal, ShowsLaunchersAndMessagesThatStay) {
