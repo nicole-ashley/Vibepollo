@@ -1,15 +1,4 @@
 {
-  "launch_splash": {
-    "waiting_for_controller": "Oczekiwanie na kontroler…",
-    "starting": "Uruchamianie {game}…",
-    "waiting_for_store": "Oczekiwanie na {store}…",
-    "loading": "Trwa wczytywanie {game}…",
-    "needs_attention": "{store} może wymagać Twojej uwagi",
-    "taking_longer": "To trwa dłużej niż zwykle",
-    "not_responding": "{game} nie odpowiada",
-    "closing": "Zamykanie {game}…",
-    "press_any_button": "Naciśnij dowolny przycisk, aby pokazać ekran"
-  },
   "_common": {
     "all": "Wszystkie",
     "apply": "Zastosuj",

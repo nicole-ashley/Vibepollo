@@ -1,15 +1,4 @@
 {
-  "launch_splash": {
-    "waiting_for_controller": "Đang chờ tay cầm của bạn…",
-    "starting": "Đang khởi động {game}…",
-    "waiting_for_store": "Đang chờ {store}…",
-    "loading": "{game} đang tải…",
-    "needs_attention": "{store} có thể cần bạn chú ý",
-    "taking_longer": "Việc này lâu hơn bình thường",
-    "not_responding": "{game} không phản hồi",
-    "closing": "Đang đóng {game}…",
-    "press_any_button": "Nhấn nút bất kỳ để hiện màn hình"
-  },
   "_common": {
     "all": "Tất cả",
     "apply": "Áp dụng",

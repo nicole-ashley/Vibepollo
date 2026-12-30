@@ -1,15 +1,4 @@
 {
-  "launch_splash": {
-    "waiting_for_controller": "Várakozás a kontrollerre…",
-    "starting": "{game} indítása…",
-    "waiting_for_store": "Várakozás: {store}…",
-    "loading": "{game} betöltése…",
-    "needs_attention": "{store}: beavatkozásra lehet szükség",
-    "taking_longer": "Ez a szokásosnál tovább tart",
-    "not_responding": "{game} nem válaszol",
-    "closing": "{game} bezárása…",
-    "press_any_button": "Nyomjon meg egy gombot a képernyő megjelenítéséhez"
-  },
   "_common": {
     "all": "Minden",
     "apply": "Alkalmazás",
