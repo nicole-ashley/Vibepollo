@@ -358,6 +358,28 @@ namespace platf::launch_reveal::policy {
     return true;
   }
 
+  std::optional<std::size_t> window_to_watch(const std::vector<app_window_t> &windows, const bool was_full_screen) {
+    const auto full_screen = std::ranges::find_if(windows, [](const app_window_t &window) {
+      return window.coverage >= fullscreen_coverage;
+    });
+    if (full_screen != windows.end()) {
+      return full_screen->covered ? std::nullopt : std::optional<std::size_t>(full_screen - windows.begin());
+    }
+    if (!was_full_screen) {
+      return std::nullopt;
+    }
+    // Back in its launcher, for example.
+    const auto large = [](const app_window_t &window) {
+      return window.coverage >= minimum_window_coverage;
+    };
+    if (std::ranges::count_if(windows, large) != 1) {
+      return std::nullopt;
+    }
+    const auto window = std::ranges::find_if(windows, large);
+    // Whoever has something else in front is using that.
+    return window->covered ? std::nullopt : std::optional<std::size_t>(window - windows.begin());
+  }
+
   closing_t::result_e closing_t::update(const observation_t &observation) {
     if (!observation.other_window) {
       other_window_since_.reset();

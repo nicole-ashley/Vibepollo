@@ -502,6 +502,23 @@ namespace {
     EXPECT_EQ(upright(upright(captured, 1), 3).rgb, captured.rgb);
   }
 
+  TEST(LaunchReveal, WatchesTheLauncherAfterTheGameWasFullScreen) {
+    using windows_t = std::vector<app_window_t>;
+    const app_window_t game {1.0};
+    const app_window_t launcher {0.3};
+    const app_window_t tooltip {0.01};
+    EXPECT_EQ(window_to_watch({}, true), std::nullopt);
+    EXPECT_EQ(window_to_watch(windows_t {launcher, game}, false), 1);
+    EXPECT_EQ(window_to_watch(windows_t {launcher, {1.0, true}}, true), std::nullopt);
+    // A windowed application never hid the desktop.
+    EXPECT_EQ(window_to_watch(windows_t {launcher}, false), std::nullopt);
+    EXPECT_EQ(window_to_watch(windows_t {tooltip, launcher}, true), 1);
+    EXPECT_EQ(window_to_watch(windows_t {tooltip}, true), std::nullopt);
+    EXPECT_EQ(window_to_watch(windows_t {{0.3, true}}, true), std::nullopt);
+    // Closing one would leave the other.
+    EXPECT_EQ(window_to_watch(windows_t {launcher, launcher}, true), std::nullopt);
+  }
+
   TEST(LaunchReveal, KnowsStoresByProgramOrPackage) {
     EXPECT_EQ(store_name("Steam.exe", ""), "Steam");
     EXPECT_EQ(store_name("anything.exe", "Microsoft.GamingApp_1.0.0.0_x64__8wekyb3d8bbwe"), "Xbox");

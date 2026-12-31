@@ -8,6 +8,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <map>
@@ -380,6 +381,19 @@ namespace platf::launch_reveal::policy {
    * @param package_full_name The program's package, or an empty string.
    */
   std::string_view store_name(std::string_view file_name, std::string_view package_full_name);
+
+  struct app_window_t {
+    double coverage {0.0};
+    bool covered {false};  // Another program's window is in front of it.
+  };
+
+  /**
+   * @brief Pick the application's window whose closing would leave the desktop on screen.
+   * @param windows The application's windows on the streamed display, front to back.
+   * @param was_full_screen Whether the application has filled the display since it started.
+   * @return Its index, or `std::nullopt` when there is none, or when closing one would leave another.
+   */
+  std::optional<std::size_t> window_to_watch(const std::vector<app_window_t> &windows, bool was_full_screen);
 
   // Some games take 20 seconds to end after their window has closed.
   constexpr std::chrono::seconds slow_close_delay {10};

@@ -323,25 +323,34 @@ namespace platf::launch_reveal {
       }
 
       /**
-       * @brief Pick the window whose closing would show the desktop: one that fills the streamed display.
+       * @brief Watch the window whose closing would leave the desktop on screen.
        */
       void find_window_to_watch() {
         last_scan_ = now_;
         refresh_game();
         const auto windows = enumerate({});
-        const auto game = std::ranges::find_if(windows, [&](const window_t &window) {
-          return !window.process.matched_by.empty() && window.area.size() >= policy::fullscreen_coverage && on_streamed_display(window.handle);
-        });
-        const bool in_front = game != windows.end() && std::none_of(windows.begin(), game, [&](const window_t &above) {
-          return !above.passive && above.process.matched_by.empty() && policy::intersect(above.area, game->area).size() > policy::maximum_covered;
-        });
-        if (!in_front) {
+        std::vector<policy::app_window_t> app_windows;
+        std::vector<const window_t *> matches;
+        for (auto window = windows.begin(); window != windows.end(); ++window) {
+          if (window->process.matched_by.empty() || !on_streamed_display(window->handle)) {
+            continue;
+          }
+          const bool covered = std::any_of(windows.begin(), window, [&](const window_t &above) {
+            return !above.passive && above.process.matched_by.empty() && policy::intersect(above.area, window->area).size() > policy::maximum_covered;
+          });
+          app_windows.push_back({window->area.size(), covered});
+          matches.push_back(&*window);
+        }
+        const auto index = policy::window_to_watch(app_windows, was_full_screen_);
+        if (!index) {
           // It may have closed just now.
           if (!cover_if_closed()) {
             g_game_window = nullptr;
           }
           return;
         }
+        const auto *game = matches[*index];
+        was_full_screen_ |= game->area.size() >= policy::fullscreen_coverage;
         if (g_game_window.load() == game->handle) {
           return;
         }
@@ -823,6 +832,7 @@ namespace platf::launch_reveal {
       policy::clock::time_point last_scan_ {};
       std::optional<RECT> display_;
       winrt::handle game_process_;
+      bool was_full_screen_ {false};
       HWND freeze_window_ {};
       std::optional<policy::clock::time_point> frozen_since_;
       policy::message_t message_ {start_};
