@@ -44,6 +44,7 @@ extern "C" {
 #include "globals.h"
 #include "input.h"
 #include "input_geometry_policy.h"
+#include "launch_splash.h"
 #include "logging.h"
 #include "nvenc/nvenc_base.h"
 #include "platform/common.h"
@@ -67,6 +68,7 @@ extern "C" {
   #include "src/platform/windows/display.h"
   #include "src/platform/windows/display_helper_integration.h"
   #include "src/platform/windows/display_vram.h"
+  #include "src/platform/windows/launch_splash_software.h"
   #include "src/platform/windows/misc.h"
   #include "src/platform/windows/rtx_hdr_runtime.h"
   #include "src/platform/windows/virtual_display.h"
@@ -976,13 +978,37 @@ namespace video {
 
   class avcodec_software_encode_device_t: public platf::avcodec_encode_device_t {
   public:
+#ifdef _WIN32
     int convert(platf::img_t &img) override {
+      if (!splash) {
+        return scale(img.data, img.row_pitch);
+      }
+      const auto picture = splash->apply(img);
+      return scale(picture.data, picture.row_pitch);
+    }
+
+    bool splash_animating() const override {
+      return splash && splash->animating();
+    }
+
+    int redraw_splash() override {
+      const auto picture = splash->redraw();
+      return picture.data ? scale(picture.data, picture.row_pitch) : 0;
+    }
+
+    std::unique_ptr<platf::launch_splash_software::drawer_t> splash;
+#else
+    int convert(platf::img_t &img) override {
+      return scale(img.data, img.row_pitch);
+    }
+#endif
+
+    int scale(std::uint8_t *data, int row_pitch) {
       // If we need to add aspect ratio padding, we need to scale into an intermediate output buffer
       bool requires_padding = (sw_frame->width != sws_output_frame->width || sw_frame->height != sws_output_frame->height);
 
-      // Setup the input frame using the caller's img_t
-      sws_input_frame->data[0] = img.data;
-      sws_input_frame->linesize[0] = img.row_pitch;
+      sws_input_frame->data[0] = data;
+      sws_input_frame->linesize[0] = row_pitch;
 
       // Perform color conversion and scaling to the final size
       auto status = sws_scale_frame(sws.get(), requires_padding ? sws_output_frame.get() : sw_frame.get(), sws_input_frame.get());
@@ -1202,6 +1228,14 @@ namespace video {
       return device ? device->converted_frame : platf::converted_frame_t {};
     }
 
+    bool splash_animating() const override {
+      return device && device->splash_animating();
+    }
+
+    int redraw_splash() override {
+      return device->redraw_splash();
+    }
+
     void request_idr_frame() override {
       if (device && device->frame) {
         auto &frame = device->frame;
@@ -1304,6 +1338,14 @@ namespace video {
       return device ? device->converted_frame : platf::converted_frame_t {};
     }
 
+    bool splash_animating() const override {
+      return device && device->splash_animating();
+    }
+
+    int redraw_splash() override {
+      return device->redraw_splash();
+    }
+
     void request_idr_frame() override {
       force_idr = true;
     }
@@ -1393,6 +1435,16 @@ namespace video {
 
     platf::converted_frame_t converted_frame() const override {
       return device ? device->converted_frame : platf::converted_frame_t {};
+    }
+
+    bool splash_animating() const override {
+      return device && device->splash_animating();
+    }
+
+    int redraw_splash() override {
+      const auto result = device->redraw_splash();
+      fresh_conversion_pending = fresh_conversion_pending || result == 0;
+      return result;
     }
 
     void request_idr_frame() override {
@@ -4502,6 +4554,11 @@ namespace video {
         return nullptr;
       }
       software_encode_device->colorspace = colorspace;
+#ifdef _WIN32
+      if (encode_device->launch_splash) {
+        software_encode_device->splash = std::make_unique<platf::launch_splash_software::drawer_t>(disp);
+      }
+#endif
 
       encode_device_final = std::move(software_encode_device);
     } else {
@@ -5561,6 +5618,8 @@ namespace video {
           // Prime a lookahead encoder immediately; waiting for minimum FPS between
           // bootstrap placeholders needlessly delays the first packet.
           image_wait_budget = decltype(max_frametime)::zero();
+        } else if (session->splash_animating()) {
+          image_wait_budget = std::min<decltype(image_wait_budget)>(image_wait_budget, launch_splash::frame_interval);
         }
 
         const auto image_wait_started = std::chrono::steady_clock::now();
@@ -5703,6 +5762,11 @@ namespace video {
         } else {
           ++loop_stats.pop_timeouts;
           placeholder_input = bootstrap_state.current_input_placeholder;
+          if (session->splash_animating() && session->redraw_splash()) {
+            BOOST_LOG(error) << "Could not redraw the launch splash"sv;
+            native_amf_runtime_failed = native_amf_session;
+            break;
+          }
         }
       }
 
@@ -5909,6 +5973,7 @@ namespace video {
 #endif
       result->colorspace = colorspace;
       result->rtx_hdr_active = config.rtx_hdr_active;
+      result->launch_splash = config.capture_source == capture_source_e::active_output && !config.input_only;
 
       // Resolve the stream's HDR metadata once, here, so every consumer (control-channel
       // HDR mode message, mastering-display SEI) reports the same values. Never query the
@@ -6267,6 +6332,12 @@ namespace video {
             }
           } else {
             placeholder_input = pos->bootstrap.current_input_placeholder;
+            if (pos->session->splash_animating() && pos->session->redraw_splash()) {
+              BOOST_LOG(error) << "Could not redraw the launch splash"sv;
+              ctx->shutdown_event->raise(true);
+
+              continue;
+            }
           }
 
           if (placeholder_input && !pos->bootstrap.should_encode_placeholder()) {
@@ -6460,6 +6531,7 @@ namespace video {
     params.yuv444 = config.chromaSamplingType == 1;
     params.colorspace = colorspace;
     params.rtx_hdr = config.rtx_hdr_active;
+    params.launch_splash = config.capture_source == capture_source_e::active_output && !config.input_only;
     params.framerate = config.framerate;
     params.bitrate_kbps = config.bitrate;
     params.framing = config.pyrowave_framing;
@@ -6534,7 +6606,11 @@ namespace video {
 
       std::optional<std::chrono::steady_clock::time_point> frame_timestamp;
       std::optional<std::chrono::steady_clock::time_point> host_processing_timestamp;
-      if (auto img = images->pop(max_frametime)) {
+      auto image_wait = max_frametime;
+      if (encoder->splash_animating()) {
+        image_wait = std::min<decltype(image_wait)>(image_wait, launch_splash::frame_interval);
+      }
+      if (auto img = images->pop(image_wait)) {
         if (!is_placeholder_capture_image(*img)) {
           frame_timestamp = img->frame_timestamp;
           host_processing_timestamp = img->host_processing_timestamp;

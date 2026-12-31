@@ -487,6 +487,13 @@ namespace config {
     bool elevated;
   };
 
+  struct launch_splash_t {
+    bool enabled {true};
+    std::string image;  // Used for applications without artwork, or for all of them.
+    bool image_always {false};
+    std::string color {"#181a1f"};
+  };
+
   struct sunshine_t {
     bool hide_tray_controls;
     bool enable_pairing;
@@ -541,6 +548,7 @@ namespace config {
   std::chrono::milliseconds get_control_peer_timeout();
   extern nvhttp_t nvhttp;
   extern input_t input;
+  extern launch_splash_t launch_splash;
   extern frame_limiter_t frame_limiter;
   extern rtss_t rtss;
   extern lossless_scaling_t lossless_scaling;

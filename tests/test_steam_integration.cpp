@@ -314,6 +314,8 @@ TEST(SteamDiscovery, FindsModernCentralPortraitForExternalLibrary) {
   std::ofstream(base / "appcache/librarycache/42_library_600x900_2x.jpg") << "2x";
   std::ofstream(base / "appcache/librarycache/42/header.jpg") << "jpg";
   std::ofstream(base / "userdata/123/config/grid/42p.png") << "png";
+  std::ofstream(base / "appcache/librarycache/42/library_hero.jpg") << "hero";
+  std::ofstream(base / "userdata/123/config/grid/42_hero.png") << "custom hero";
 
   const auto games = discover({base});
   ASSERT_EQ(games.size(), 1U);
@@ -321,8 +323,38 @@ TEST(SteamDiscovery, FindsModernCentralPortraitForExternalLibrary) {
   EXPECT_EQ(games[0].artwork_path, games[0].portrait_path);
   EXPECT_EQ(games[0].artwork_format, "jpg");
   EXPECT_EQ(games[0].header_path.filename(), "header.jpg");
+  EXPECT_EQ(games[0].hero_path.filename(), "42_hero.png");
   fs::remove_all(base, ec);
 }
+
+#ifdef __linux__
+TEST(SteamIntegration, FindsOneInstalledGame) {
+  using namespace platf::steam;
+  const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count() ^ static_cast<long long>(std::random_device {}());
+  const auto home = fs::temp_directory_path() / ("vibepollo-steam-find-test-" + std::to_string(nonce));
+  const auto root = home / ".local/share/Steam";
+  std::error_code ec;
+  fs::create_directories(root / "appcache/librarycache/42", ec);
+  for (const auto *id : {"42", "84"}) {
+    fs::create_directories(root / "steamapps/common" / id, ec);
+    std::ofstream(root / "steamapps" / ("appmanifest_" + std::string {id} + ".acf"))
+      << R"VDF("AppState" { "appid" ")VDF" << id << R"VDF(" "name" "Game" "installdir" ")VDF" << id << R"VDF(" })VDF";
+  }
+  std::ofstream(root / "appcache/librarycache/42/library_hero.jpg") << "hero";
+  scoped_environment home_variable {"HOME", home.string()};
+  scoped_environment xdg {"XDG_DATA_HOME", (home / ".local/share").string()};
+
+  const auto game = find_installed(42);
+  ASSERT_TRUE(game);
+  EXPECT_EQ(game->app_id, 42u);
+  EXPECT_EQ(game->install_dir.filename(), "42");
+  EXPECT_EQ(game->hero_path.filename(), "library_hero.jpg");
+  EXPECT_FALSE(find_installed(7));
+  EXPECT_FALSE(find_installed(0));
+  EXPECT_EQ(discover().size(), 2u);
+  fs::remove_all(home, ec);
+}
+#endif
 
 TEST(SteamDiscovery, FindsContentHashedLibraryCapsule) {
   const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count() ^ static_cast<long long>(std::random_device {}());
@@ -337,6 +369,7 @@ TEST(SteamDiscovery, FindsContentHashedLibraryCapsule) {
   }
   std::ofstream(base / "appcache/librarycache/84/capsule-hash/library_capsule.jpg") << "capsule";
   std::ofstream(base / "appcache/librarycache/84/header-hash/library_header.jpg") << "header";
+  std::ofstream(base / "appcache/librarycache/84/header-hash/library_hero.jpg") << "hero";
 
   const auto games = discover({base});
   ASSERT_EQ(games.size(), 1U);
@@ -344,6 +377,7 @@ TEST(SteamDiscovery, FindsContentHashedLibraryCapsule) {
   EXPECT_EQ(games[0].artwork_path, games[0].portrait_path);
   EXPECT_EQ(games[0].artwork_format, "jpg");
   EXPECT_EQ(games[0].header_path.filename(), "library_header.jpg");
+  EXPECT_EQ(games[0].hero_path.filename(), "library_hero.jpg");
   fs::remove_all(base, ec);
 }
 

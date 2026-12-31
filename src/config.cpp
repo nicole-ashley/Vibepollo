@@ -1063,6 +1063,8 @@ namespace config {
     true,  // forward_rumble
   };
 
+  launch_splash_t launch_splash {};
+
   frame_limiter_t frame_limiter {
     false,  // enable
     "auto",  // provider
@@ -2289,6 +2291,10 @@ namespace config {
     bool_f(vars, "enable_pairing", sunshine.enable_pairing);
     bool_f(vars, "enable_discovery", sunshine.enable_discovery);
     bool_f(vars, "envvar_compatibility_mode", sunshine.envvar_compatibility_mode);
+    bool_f(vars, "launch_splash", launch_splash.enabled);
+    string_f(vars, "launch_splash_image", launch_splash.image);
+    bool_f(vars, "launch_splash_image_always", launch_splash.image_always);
+    string_f(vars, "launch_splash_color", launch_splash.color);
     bool_f(vars, "notify_pre_releases", sunshine.notify_pre_releases);
     bool_f(vars, "legacy_ordering", sunshine.legacy_ordering);
     bool_f(vars, "forward_rumble", input.forward_rumble);

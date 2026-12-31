@@ -67,6 +67,10 @@ export interface AppForm {
   configOverrides: Record<string, unknown>;
   elevated: boolean;
   dualsenseHaptics: boolean;
+  launchSplash: string;
+  launchSplashImage: string;
+  launchSplashColor: string;
+  launchSplashAnyWindow: boolean;
   autoDetach: boolean;
   waitAll: boolean;
   terminateOnPause: boolean;
@@ -125,6 +129,10 @@ export interface ServerApp {
   'config-overrides'?: Record<string, unknown>;
   elevated?: boolean;
   'dualsense-haptics'?: boolean;
+  'launch-splash'?: string;
+  'launch-splash-image'?: string;
+  'launch-splash-color'?: string;
+  'launch-splash-any-window'?: boolean;
   'auto-detach'?: boolean;
   'wait-all'?: boolean;
   'exclude-global-state-cmd'?: boolean;

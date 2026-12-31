@@ -307,6 +307,7 @@ namespace {
   struct artwork_t {
     fs::path portrait;
     fs::path header;
+    fs::path hero;
     fs::path icon;
     std::string format;
   };
@@ -369,6 +370,16 @@ namespace {
     }
     if (out.header.empty()) {
       out.header = first_existing(grid_dirs, app_id, {"_hero.png", "_hero.jpg"});
+    }
+    out.hero = first_existing(grid_dirs, app_id, {"_hero.png", "_hero.jpg"});
+    if (out.hero.empty()) {
+      out.hero = first_existing(cache_dirs, app_id, {"_library_hero.jpg", "_library_hero.png", "_library_hero.webp"});
+    }
+    if (out.hero.empty()) {
+      out.hero = first_nested_existing(cache_dirs, app_id, {"library_hero.jpg", "library_hero.png", "library_hero.webp"});
+    }
+    if (out.hero.empty()) {
+      out.hero = first_hashed_nested_existing(cache_dirs, app_id, {"library_hero.jpg", "library_hero.png", "library_hero.webp"});
     }
     out.icon = first_existing(cache_dirs, app_id, {"_icon.jpg", "_icon.png", "_icon.webp"});
     if (out.icon.empty()) {
@@ -1067,7 +1078,8 @@ namespace platf::steam {
     return !default_library_roots().empty();
   }
 
-  std::vector<game_t> discover(const std::vector<fs::path> &requested_roots) {
+  // Zero finds every game.
+  static std::vector<game_t> discover_installed(const std::vector<fs::path> &requested_roots, const std::uint32_t only_app_id) {
 #ifdef _WIN32
     windows_discovery::discovery_scope scope;
 #endif
@@ -1105,6 +1117,9 @@ namespace platf::steam {
         }
         const auto filename = entry.path().filename().string();
         if (filename.rfind("appmanifest_", 0) != 0 || entry.path().extension() != ".acf") {
+          continue;
+        }
+        if (only_app_id != 0 && filename != "appmanifest_" + std::to_string(only_app_id) + ".acf") {
           continue;
         }
         std::ifstream input(entry.path());
@@ -1156,6 +1171,7 @@ namespace platf::steam {
         game.artwork_format = art.format;
         game.icon_path = art.icon;
         game.header_path = art.header;
+        game.hero_path = art.hero;
         auto [existing, inserted] = found.emplace(game.app_id, game);
         if (!inserted) {
           // A duplicate manifest can be reached through multiple roots. Keep
@@ -1177,6 +1193,9 @@ namespace platf::steam {
           }
           if (candidate.header_path.empty()) {
             candidate.header_path = other.header_path;
+          }
+          if (candidate.hero_path.empty()) {
+            candidate.hero_path = other.hero_path;
           }
           if (candidate.icon_path.empty()) {
             candidate.icon_path = other.icon_path;
@@ -1214,7 +1233,7 @@ namespace platf::steam {
     }
 #ifndef _WIN32
     std::unordered_set<std::string> metadata_roots;
-    for (const auto &root : roots) {
+    for (const auto &root : only_app_id == 0 ? roots : std::vector<fs::path> {}) {
       const auto apps = steamapps_for(root);
       const auto steam_root = apps.empty() ? root : apps.parent_path();
       std::error_code ec;
@@ -1236,6 +1255,22 @@ namespace platf::steam {
       result.push_back(std::move(game));
     }
     return result;
+  }
+
+  std::vector<game_t> discover(const std::vector<fs::path> &requested_roots) {
+    return discover_installed(requested_roots, 0);
+  }
+
+  std::optional<game_t> find_installed(const std::uint32_t app_id) {
+    if (app_id == 0) {
+      return std::nullopt;
+    }
+    for (auto &game : discover_installed({}, app_id)) {
+      if (game.app_id == app_id) {
+        return std::move(game);
+      }
+    }
+    return std::nullopt;
   }
 
   std::vector<game_t> discover_catalog(const std::vector<fs::path> &requested_roots) {
@@ -1289,6 +1324,7 @@ namespace platf::steam {
         game.artwork_format = art.format;
         game.icon_path = art.icon;
         game.header_path = art.header;
+        game.hero_path = art.hero;
       }
       result.push_back(std::move(game));
     }
